@@ -71,7 +71,7 @@ let st = 'title', t = 0, score = 0, best = 0, lives = 5, combo = 0, wave = 0;
 let toSpawn = 0, spawnT = 0, banner = 0, bannerA = '', bannerB = [], bossPending = false;
 let mons = [], dying = [], parts = [], beams = [], floats = [], fades = [], chains = [];
 let trail = [], drawing = false, shake = 0, flash = 0, overT = 0, castT = 0, lastHit = null, prevHit = null;
-let attack = null, attackT = 9;
+let attack = null, attackT = 9, dodgeStats = { dodged: 0, hit: 0, reactions: [] };
 let held = { left: false, right: false, duck: false, shield: false }, apiPose = null, heroDX = 0, heroDY = 0;
 let lastCast = null, netState = 'keyboard', muted = false, graded = true, ac = null, facing = 1, target = null;
 try { best = parseInt(localStorage.getItem('spellcaster_best') || '0', 10) || 0; } catch (e) {}
@@ -250,6 +250,7 @@ const recognize = raw => {
    ===================================================================== */
 const start = () => {
   score = 0; lives = 5; combo = 0; wave = 0; mons = []; dying = []; parts = []; beams = []; floats = []; chains = [];
+  dodgeStats = { dodged: 0, hit: 0, reactions: [] };
   attack = null; attackT = 8; lastHit = prevHit = null; lastCast = null; st = 'play'; nextWave();
 };
 const nextWave = () => {
@@ -376,9 +377,13 @@ const update = dt => {
   // Dodging (for the webcam): from wave 2, a monster sometimes spits at you.
   if (attack) {
     attack.tt += dt;
+    // reaction time = from the warning appearing to first being in the right pose
+    if (attack.react == null && pose() === attack.need) attack.react = attack.tt;
     if (attack.tt >= attack.dur) {
-      if (pose() === attack.need) { score += 5 * mult(); floater(h.x, h.y - 140, 'Dodged!', '#8fe9a8'); sfx.dodge(); }
-      else hurt('Hit! ' + DODGES[attack.need].text);
+      if (pose() === attack.need) {
+        score += 5 * mult(); dodgeStats.dodged++; dodgeStats.reactions.push(+attack.react.toFixed(3));
+        floater(h.x, h.y - 140, 'Dodged! ' + attack.react.toFixed(2) + ' s', '#8fe9a8'); sfx.dodge();
+      } else { dodgeStats.hit++; hurt('Hit! ' + DODGES[attack.need].text); }
       attack = null; attackT = nextAttackGap();
     }
   } else if (wave >= 2 && mons.length && banner === 0) {
@@ -604,7 +609,7 @@ const drawHUD = () => {
     glyph(g, x, 546, 22, ok ? '#e8dcc8' : 'rgba(232,220,200,.18)', 2.5);
     txt((i + 1) + ' ' + SHAPE_LABEL[g], x, 580, 11, ok ? '#bba9a9' : '#4a3a40', 'center');
   });
-  txt('A/D lean   S duck   F shield   M ' + (muted ? 'unmute' : 'mute'), W - 22, 508, 11, '#7a6a6a', 'right');
+  txt('A/D lean  S duck  F shield  C camera  M ' + (muted ? 'unmute' : 'mute'), W - 22, 508, 11, '#7a6a6a', 'right');
 };
 
 const drawScene = () => {
@@ -657,7 +662,7 @@ const drawTitle = () => {
   const lines = ['Monsters fly in from the sides and the sky. Each carries a chain of glyphs.',
     'Draw the FIRST glyph (mouse, finger, wand, or keys 1-8) to strike the nearest monster that needs it.',
     'Clear every glyph to destroy it. Correct strokes build your combo multiplier.',
-    'From wave 2 they spit at you: lean, duck or shield in time (A, D, S, F, or your body on camera).'];
+    'From wave 2 they spit at you: lean, duck or shield in time (A, D, S, F, or press C to dodge with your body).'];
   lines.forEach((l, i) => txt(l, W / 2, 232 + i * 24, 14, '#bba9a9', 'center'));
   const roster = [['demon', 230], ['revenant', 390], ['eye', 540], ['boss', 690]];
   roster.forEach(([type, x]) => { const m = { type, ph: x, seq: [] }; monsterBody(m, x, 380, type === 'boss' ? 34 : 26); txt(TYPES[type].name, x, 450, 13, TYPES[type].c, 'center'); });
@@ -717,6 +722,11 @@ window.spellcaster = {
   status: s => { netState = String(s); },
   recognize: pts => recognize(pts.map(p => Array.isArray(p) ? { x: p[0], y: p[1] } : p)),
   shapes: SHAPES,
+  // for the write-up: dodges, hits and reaction times (seconds) this game
+  stats: () => {
+    const r = dodgeStats.reactions.slice().sort((a, b) => a - b);
+    return { ...dodgeStats, success_rate: (dodgeStats.dodged + dodgeStats.hit) ? dodgeStats.dodged / (dodgeStats.dodged + dodgeStats.hit) : null, median_reaction: r.length ? r[Math.floor(r.length / 2)] : null };
+  },
 };
 // Optional plain WebSocket: index.html?ws=ws://HOST:PORT, messages "circle" or {"gesture":"circle"}
 const wsUrl = new URLSearchParams(location.search).get('ws');
@@ -741,5 +751,6 @@ requestAnimationFrame(frame);
 </script>
 <script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
 <script src="js/mqtt.js"></script>
+<script type="module" src="js/pose.js"></script>
 </body>
 </html>

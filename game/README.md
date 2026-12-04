@@ -26,6 +26,25 @@ Open http://localhost:8765. Opening `index.html` directly also works for mouse a
 | 3 | caret, circle |
 | 4 | zigzag |
 
+## Webcam dodging
+
+Open the game in **Chrome** at http://localhost:8765 (the camera only works on `localhost` or https, not a `file://` page) and press **C**.
+
+1. A small camera panel appears in the bottom right. Stand where your head and shoulders are in view and **stay still for 3 seconds** while it calibrates.
+2. Then move. The panel shows the pose it sees, with dashed lines marking how far you need to move:
+
+| Pose | Rule |
+|---|---|
+| Lean left / right | middle of your shoulders moves sideways more than **half a shoulder width** |
+| Duck | middle of your shoulders drops more than **20% of your torso length** (shoulders to hips; if your hips are out of frame it uses 1.6 shoulder widths instead) |
+| Shield | either wrist goes **above your nose** |
+
+A pose only counts after 3 frames in a row, so one glitchy frame can't dodge for you. Press **C** again to recalibrate (do it if you move your chair or the laptop), **Esc** to turn the camera off. Keyboard dodging keeps working the whole time.
+
+The numbers live at the top of `js/pose.js` (`LEAN`, `DUCK`, `HOLD`) if dodges feel too easy or too hard.
+
+**For the write-up:** every successful dodge shows your reaction time (from the warning appearing to being in the right pose). In the browser console, `spellcaster.stats()` gives this game's dodges, hits, success rate, all reaction times and the median. The camera panel also shows frames per second and how long the pose model takes per frame.
+
 ## Controls
 
 | Input | Does |
@@ -33,6 +52,7 @@ Open http://localhost:8765. Opening `index.html` directly also works for mouse a
 | Mouse / finger drag | draw a glyph |
 | 1 to 8 | cast a glyph directly |
 | A / D / S / F | lean left, lean right, duck, shield |
+| C | webcam dodging on / recalibrate (Esc turns it off) |
 | Space or click | start / restart |
 | M | mute |
 | G | toggle the background colour grade |
@@ -43,7 +63,8 @@ Open http://localhost:8765. Opening `index.html` directly also works for mouse a
 |---|---|
 | `js/mqtt.js` subscribes to `wand/spell` over WebSockets (port 9001) | the wand and `ml/classify_live.py` |
 | `window.spellcaster.cast(gesture, conf, src, latencyMs)` | anything else that classifies |
-| `window.spellcaster.pose('left' / 'right' / 'duck' / 'shield' / null)` | the webcam pose code |
+| `window.spellcaster.pose('left' / 'right' / 'duck' / 'shield' / null)` | the webcam pose code (`js/pose.js`) |
+| `window.spellcaster.stats()` | dodge success rate and reaction times |
 | `window.castGesture(name)` | quick tests from the browser console |
 | `index.html?ws=ws://HOST:PORT` | a plain WebSocket sending `"circle"` or `{"gesture":"circle"}` |
 | `index.html?mqtt=ws://HOST:9001` | a broker that isn't on this laptop |
