@@ -63,6 +63,13 @@ const DODGES = {
   duck:   { key: 'S', text: 'Duck (S)',       title: 'DUCK',       how: 'Crouch down' },
   shield: { key: 'F', text: 'Shield (F)',     title: 'SHIELD',     how: 'Raise a hand above your head' },
 };
+// Things you have to dodge. Each one has its own look and its own move.
+const HAZARDS = {
+  spit:    { name: 'SPIT',       wave: 2 },   // a monster spits: any of the 4 moves
+  meteor:  { name: 'METEOR',     wave: 2 },   // a rock lands on one side: lean the other way
+  scythe:  { name: 'SCYTHE',     wave: 3 },   // a blade sweeps at head height: duck
+  barrage: { name: 'EMBER RAIN', wave: 4 },   // fire rains down: keep your shield up the whole time
+};
 
 /* =====================================================================
    State
@@ -71,7 +78,7 @@ let st = 'title', t = 0, score = 0, best = 0, lives = 5, combo = 0, wave = 0;
 let toSpawn = 0, spawnT = 0, banner = 0, bannerA = '', bannerB = [], bossPending = false;
 let mons = [], dying = [], parts = [], beams = [], floats = [], fades = [], chains = [];
 let trail = [], drawing = false, shake = 0, flash = 0, overT = 0, castT = 0, lastHit = null, prevHit = null;
-let attack = null, attackT = 9, dodgeStats = { dodged: 0, hit: 0, reactions: [] };
+let attack = null, attackT = 9, hazardQueue = [], dodgeStats = { dodged: 0, hit: 0, reactions: [] };
 let held = { left: false, right: false, duck: false, shield: false }, apiPose = null, heroDX = 0, heroDY = 0;
 let lastCast = null, netState = 'keyboard', muted = false, graded = true, ac = null, facing = 1, target = null;
 try { best = parseInt(localStorage.getItem('spellcaster_best') || '0', 10) || 0; } catch (e) {}
@@ -252,7 +259,7 @@ const recognize = raw => {
 const start = () => {
   score = 0; lives = 5; combo = 0; wave = 0; mons = []; dying = []; parts = []; beams = []; floats = []; chains = [];
   dodgeStats = { dodged: 0, hit: 0, reactions: [] };
-  attack = null; attackT = 8; lastHit = prevHit = null; lastCast = null; st = 'play'; nextWave();
+  attack = null; attackT = 8; hazardQueue = []; lastHit = prevHit = null; lastCast = null; st = 'play'; nextWave();
 };
 const nextWave = () => {
   wave++;
@@ -334,13 +341,35 @@ const cast = (g, conf, src, lat) => {
    ===================================================================== */
 // Dodging is a side challenge, so attacks stay rare: one every 10-14 s at
 // first, never closer than 7 s apart, with 2-3 s of warning.
-const nextAttackGap = () => Math.max(7, rnd(10, 14) - wave * .3);
-// T: practice a dodge right now (to learn the moves or test the camera)
-const practiceDodge = need => {
-  if (st !== 'play' || attack) return;
-  const m = mons.find(q => q.spawnA >= 1) || { x: W / 2, y: 90, type: 'eye' };
-  attack = { m, need: DODGES[need] ? need : pick(Object.keys(DODGES)), tt: 0, dur: 3.5 };
+const nextAttackGap = () => Math.max(6, rnd(9, 12) - wave * .4);
+const shooters = () => mons.filter(m => m.spawnA >= 1 && m.y > 40 && m.x > 30 && m.x < W - 30);
+// Build one hazard. dur = seconds you get to react.
+const makeHazard = (kind, dur) => {
+  if (kind === 'spit' && !shooters().length) kind = 'meteor';   // no monster in range to spit
+  const a = { kind, tt: 0, dur, react: null, out: 0 };
+  if (kind === 'spit') { a.m = pick(shooters()); a.need = pick(Object.keys(DODGES)); }
+  else if (kind === 'meteor') { a.side = pick([-1, 1]); a.need = a.side > 0 ? 'left' : 'right'; }   // lands right of you: go left
+  else if (kind === 'scythe') { a.from = pick([-1, 1]); a.need = 'duck'; }
+  else { a.need = 'shield'; a.dur = dur + 1.2; }   // ember rain lasts longer and you hold the shield through it
   sfx.alarm();
+  return a;
+};
+// T: practice a dodge right now (to learn the moves or test the camera).
+// practiceDodge('scythe') picks a hazard, practiceDodge('left') a spit needing that move.
+const practiceDodge = what => {
+  if (st !== 'play' || attack) return;
+  if (DODGES[what]) { attack = makeHazard('spit', 3.5); if (attack.kind === 'spit') attack.need = what; return; }
+  attack = makeHazard(HAZARDS[what] ? what : pick(Object.keys(HAZARDS)), 3.5);
+};
+const finishHazard = ok => {
+  const a = attack, h = heroPos();
+  if (ok) {
+    score += 5 * mult(); dodgeStats.dodged++; dodgeStats.reactions.push(+(a.react ?? a.tt).toFixed(3));
+    floater(h.x, h.y - 140, 'Dodged! ' + (a.react ?? a.tt).toFixed(2) + ' s', '#8fe9a8'); sfx.dodge();
+  } else { dodgeStats.hit++; hurt(HAZARDS[a.kind].name[0] + HAZARDS[a.kind].name.slice(1).toLowerCase() + '! ' + DODGES[a.need].text); }
+  if (a.kind === 'meteor') { burst(HERO.x + a.side * 40, HERO.y + 10, '#ff7a2a', 34); shake = Math.max(shake, 8); }
+  attack = null;
+  attackT = hazardQueue.length ? .7 : nextAttackGap();   // second half of a double attack comes quickly
 };
 const update = dt => {
   t += dt; shake = Math.max(0, shake - dt * 30); flash = Math.max(0, flash - dt * 2); banner = Math.max(0, banner - dt); castT = Math.max(0, castT - dt);
@@ -376,31 +405,37 @@ const update = dt => {
     m.y += uy * v * dt + ux * Math.sin(m.ph * 1.6) * 22 * dt + Math.sin(m.ph * 3) * 6 * dt;
     if (d < m.r + 28) {
       mons.splice(mons.indexOf(m), 1); burst(m.x, m.y, '#7a0a12', 30);
-      if (attack && attack.m === m) attack = null;
+      if (attack && attack.m === m) { attack = null; hazardQueue = []; attackT = nextAttackGap(); }
       hurt(TYPES[m.type].name + ' got you!');
       if (st !== 'play') return;
     }
   }
 
-  // Dodging (for the webcam): from wave 2, a monster sometimes spits at you.
+  // Dodging (for the webcam): from wave 2, hazards come at you.
   if (attack) {
-    attack.tt += dt;
+    const a = attack, inPose = pose() === a.need;
+    a.tt += dt;
     // reaction time = from the warning appearing to first being in the right pose
-    if (attack.react == null && pose() === attack.need) attack.react = attack.tt;
-    if (attack.tt >= attack.dur) {
-      if (pose() === attack.need) {
-        score += 5 * mult(); dodgeStats.dodged++; dodgeStats.reactions.push(+attack.react.toFixed(3));
-        floater(h.x, h.y - 140, 'Dodged! ' + attack.react.toFixed(2) + ' s', '#8fe9a8'); sfx.dodge();
-      } else { dodgeStats.hit++; hurt('Hit! ' + DODGES[attack.need].text); }
-      attack = null; attackT = nextAttackGap();
+    if (a.react == null && inPose) a.react = a.tt;
+    // ember rain: once it starts falling you must keep the shield up (a short slip is forgiven)
+    if (a.kind === 'barrage' && a.tt > a.dur * .45) {
+      a.out = inPose ? 0 : a.out + dt;
+      if (a.out > .35) { finishHazard(false); return; }
     }
+    if (a.tt >= a.dur) finishHazard(inPose);
   } else if (wave >= 2 && mons.length && banner === 0) {
     attackT -= dt;
-    const shooters = mons.filter(m => m.spawnA >= 1 && m.y > 40 && m.x > 30 && m.x < W - 30);
-    if (attackT <= 0 && shooters.length) {
+    if (attackT <= 0) {
       const first = dodgeStats.dodged + dodgeStats.hit === 0;   // the first one is slow so you can learn it
-      attack = { m: pick(shooters), need: pick(Object.keys(DODGES)), tt: 0, dur: first ? 4.5 : Math.max(2.4, 3.2 - wave * .05) };
-      sfx.alarm();
+      const dur = first ? 4.5 : Math.max(2.4, 3.2 - wave * .05);
+      if (hazardQueue.length) attack = makeHazard(hazardQueue.shift(), dur);
+      else {
+        const kinds = Object.keys(HAZARDS).filter(k => HAZARDS[k].wave <= wave);
+        const kind = first ? 'spit' : pick(kinds);
+        attack = makeHazard(kind, dur);
+        // from wave 4 (and on boss waves), sometimes a second hazard follows right after
+        if (!first && wave >= 4 && Math.random() < (wave % 5 === 0 ? .5 : .3)) hazardQueue.push(pick(kinds.filter(k => k !== kind)));
+      }
     }
   }
 };
@@ -592,7 +627,7 @@ const poseIcon = (need, x, y, sz, c) => {
 };
 
 const drawAttack = () => {
-  const a = attack, m = a.m, p = a.tt / a.dur, h = heroPos(), D = DODGES[a.need], ok = pose() === a.need;
+  const a = attack, p = a.tt / a.dur, h = heroPos(), D = DODGES[a.need], ok = pose() === a.need;
   const c = ok ? '#8fe9a8' : '#ff3a4a', left = Math.max(0, a.dur - a.tt);
 
   // 1. the screen edges pulse red so you notice even mid-spell
@@ -603,20 +638,24 @@ const drawAttack = () => {
     ctx.fillStyle = v; ctx.fillRect(0, 0, W, H);
   }
 
-  // 2. a dashed aim line from the monster to you
-  ctx.save(); ctx.setLineDash([8, 8]); ctx.lineDashOffset = -t * 60; ctx.strokeStyle = 'rgba(255,60,80,.7)'; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.moveTo(m.x, m.y); ctx.lineTo(h.x, h.y - 70); ctx.stroke(); ctx.restore();
+  // 2. the hazard itself
+  if (a.kind === 'spit') drawSpit(a, p, h);
+  else if (a.kind === 'meteor') drawMeteor(a, p);
+  else if (a.kind === 'scythe') drawScythe(a, p);
+  else drawEmbers(a, p, h, ok);
 
-  // 3. the warning card: what to do, how, and a countdown
-  const cw = 420, ch = 104, cx = W / 2 - cw / 2, cy = 96;
+  // 3. the warning card: what is coming, what to do, how, and a countdown
+  const cw = 420, ch = 108, cx = W / 2 - cw / 2, cy = 96;
   ctx.fillStyle = 'rgba(12,3,7,.92)'; ctx.strokeStyle = c; ctx.lineWidth = 3;
   ctx.beginPath(); ctx.roundRect(cx, cy, cw, ch, 12); ctx.fill(); ctx.stroke();
-  poseIcon(a.need, cx + 58, cy + 50, 56, c);
-  txt((ok ? '' : 'DODGE: ') + D.title + (ok ? '  ✓' : '!'), cx + 112, cy + 42, 34, c, 'left', true);
-  txt(ok ? 'Good, hold it!' : D.how + '   or hold ' + D.key, cx + 114, cy + 66, 15, '#e8dcc8', 'left');
-  ctx.fillStyle = 'rgba(255,255,255,.12)'; ctx.fillRect(cx + 114, cy + 80, cw - 134, 8);
-  ctx.fillStyle = c; ctx.fillRect(cx + 114, cy + 80, (cw - 134) * (1 - p), 8);
-  txt(left.toFixed(1) + ' s', cx + cw - 16, cy + 42, 18, '#e8dcc8', 'right', true);
+  poseIcon(a.need, cx + 58, cy + 54, 56, c);
+  const holding = a.kind === 'barrage' && p > .45;
+  txt(HAZARDS[a.kind].name + (a.kind === 'barrage' ? '  (hold until it stops)' : ''), cx + 114, cy + 20, 13, '#ffb35c', 'left', true);
+  txt((ok ? '' : 'DODGE: ') + D.title + (ok ? '  ✓' : '!'), cx + 112, cy + 50, 32, c, 'left', true);
+  txt(ok ? (holding ? 'Keep holding!' : 'Good, hold it!') : D.how + '   or hold ' + D.key, cx + 114, cy + 72, 15, '#e8dcc8', 'left');
+  ctx.fillStyle = 'rgba(255,255,255,.12)'; ctx.fillRect(cx + 114, cy + 86, cw - 134, 8);
+  ctx.fillStyle = c; ctx.fillRect(cx + 114, cy + 86, (cw - 134) * (1 - p), 8);
+  txt(left.toFixed(1) + ' s', cx + cw - 16, cy + 50, 18, '#e8dcc8', 'right', true);
 
   // 4. an arrow at your feet pointing where to go
   ctx.save(); ctx.strokeStyle = c; ctx.fillStyle = c; ctx.lineWidth = 5; ctx.lineCap = 'round';
@@ -631,12 +670,72 @@ const drawAttack = () => {
     ctx.globalAlpha = .6 + .3 * Math.sin(t * 8); ctx.beginPath(); ctx.ellipse(h.x, h.y, 72, 102, 0, Math.PI, 0); ctx.stroke();
   }
   ctx.restore();
+};
 
-  // 5. the spit itself, flying in during the second half
+// Spit: a dashed aim line from the monster, then a glob flying in.
+const drawSpit = (a, p, h) => {
+  const m = a.m;
+  ctx.save(); ctx.setLineDash([8, 8]); ctx.lineDashOffset = -t * 60; ctx.strokeStyle = 'rgba(255,60,80,.7)'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(m.x, m.y); ctx.lineTo(h.x, h.y - 70); ctx.stroke(); ctx.restore();
   if (p > .4) {
     const q = (p - .4) / .6, tx = h.x + (a.need === 'left' ? 45 : a.need === 'right' ? -45 : 0), ty = h.y - (a.need === 'duck' ? 105 : 60);
     const bx = m.x + (tx - m.x) * q, by = m.y + (ty - m.y) * q;
     glow(TYPES[m.type].c, bx, by, 18 + q * 30, 1); ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(bx, by, 3 + q * 7, 0, 7); ctx.fill();
+  }
+};
+
+// Meteor: a red target grows on the ground on one side of you, then a burning rock drops onto it.
+const drawMeteor = (a, p) => {
+  const lx = HERO.x + a.side * 40, ly = HERO.y + 10;
+  ctx.save();
+  ctx.globalAlpha = .25 + .2 * Math.sin(t * 14); ctx.fillStyle = '#ff3a1a';
+  ctx.beginPath(); ctx.ellipse(lx, ly, 30 + 50 * p, 10 + 14 * p, 0, 0, 7); ctx.fill();
+  ctx.globalAlpha = .9; ctx.strokeStyle = '#ff6a3a'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.ellipse(lx, ly, 80, 24, 0, 0, 7); ctx.stroke();
+  ctx.restore();
+  if (p > .3) {
+    const q = (p - .3) / .7, e = q * q, rx = lx + a.side * 160 * (1 - e), ry = -60 + (ly + 60) * e;
+    ctx.save(); ctx.strokeStyle = 'rgba(255,140,60,.5)'; ctx.lineWidth = 10; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(rx + a.side * 50, ry - 70); ctx.lineTo(rx, ry); ctx.stroke(); ctx.restore();
+    glow('#ff7a2a', rx, ry, 36 + 20 * q, 1);
+    ctx.fillStyle = '#4a2a1e'; ctx.beginPath(); ctx.arc(rx, ry, 14 + 6 * q, 0, 7); ctx.fill();
+    ctx.fillStyle = '#ffb35c'; ctx.beginPath(); ctx.arc(rx - 4, ry - 4, 5, 0, 7); ctx.fill();
+  }
+};
+
+// Scythe: a red band shows the height it will cut at, then a ghostly blade sweeps through it.
+const drawScythe = (a, p) => {
+  const y = HERO.y - 100;
+  ctx.save();
+  ctx.globalAlpha = .18 + .14 * Math.sin(t * 14); ctx.fillStyle = '#ff3a4a'; ctx.fillRect(0, y - 16, W, 32);
+  ctx.globalAlpha = .8; ctx.strokeStyle = '#ff3a4a'; ctx.lineWidth = 2; ctx.setLineDash([12, 8]); ctx.lineDashOffset = a.from * t * 80;
+  ctx.beginPath(); ctx.moveTo(0, y - 16); ctx.lineTo(W, y - 16); ctx.moveTo(0, y + 16); ctx.lineTo(W, y + 16); ctx.stroke();
+  ctx.restore();
+  if (p > .35) {
+    const q = (p - .35) / .65, start = a.from < 0 ? -80 : W + 80, x = start + (HERO.x - start) * q;
+    ctx.save(); ctx.translate(x, y); ctx.rotate(t * 14 * -a.from);
+    glow('#b9a6ff', 0, 0, 60, .8);
+    ctx.strokeStyle = '#e8e0ff'; ctx.lineWidth = 6; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.arc(0, 0, 34, 0, Math.PI * .9); ctx.stroke();
+    ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(0, 0, 26, .2, Math.PI * .8); ctx.stroke();
+    ctx.restore();
+  }
+};
+
+// Ember rain: sparks start falling, then pour down on you. A raised shield shows a dome they bounce off.
+const drawEmbers = (a, p, h, ok) => {
+  const n = Math.floor(10 + 50 * Math.min(1, p * 1.6));
+  ctx.save();
+  for (let i = 0; i < n; i++) {
+    const x = HERO.x + ((i * 97) % 300) - 150, y = ((t * (260 + (i % 5) * 40) + i * 53) % 560) - 40;
+    if (ok && p > .45 && Math.hypot(x - h.x, y - (h.y - 30)) < 105) continue;   // the shield blocks these
+    ctx.fillStyle = i % 3 ? '#ff7a2a' : '#ffd36a'; ctx.globalAlpha = .85;
+    ctx.fillRect(x, y, 3, 9);
+  }
+  ctx.restore();
+  if (ok && p > .45) {
+    ctx.save(); ctx.globalAlpha = .35 + .15 * Math.sin(t * 20); ctx.fillStyle = '#8fe9a8';
+    ctx.beginPath(); ctx.ellipse(h.x, h.y - 10, 100, 120, 0, Math.PI, 0); ctx.fill(); ctx.restore();
   }
 };
 
@@ -716,8 +815,9 @@ const draw = () => {
 
   if (banner > 0 && st === 'play') {
     const a = Math.min(1, banner * 2, (2.8 - banner) * 3);
-    ctx.globalAlpha = a; ctx.fillStyle = 'rgba(5,2,6,.7)'; ctx.fillRect(0, 210, W, (bannerB.length ? 140 : 90) + (wave === 2 ? 34 : 0));
-    if (wave === 2) txt('New: monsters now spit at you. Watch for the red DODGE warning!', W / 2, 362, 16, '#ff8a96', 'center');
+    const news = { 2: 'New: monsters spit and meteors fall. Watch for the red DODGE warning!', 3: 'New: scythes sweep at head height. Duck under them!', 4: 'New: ember rain (hold your shield up) and double attacks' }[wave];
+    ctx.globalAlpha = a; ctx.fillStyle = 'rgba(5,2,6,.7)'; ctx.fillRect(0, 210, W, (bannerB.length ? 140 : 90) + (news ? 34 : 0));
+    if (news) txt(news, W / 2, 362, 16, '#ff8a96', 'center');
     txt(bannerA, W / 2, 268, 48, wave % 5 === 0 ? '#b06bff' : '#e8dcc8', 'center', true);
     if (bannerB.length) {
       txt(wave === 1 ? 'Shapes:' : 'New shape' + (bannerB.length > 1 ? 's' : '') + ':', W / 2 - bannerB.length * 50 - 20, 322, 16, '#bba9a9', 'right');
@@ -794,7 +894,7 @@ window.spellcaster = {
   cast: (g, conf, src, lat) => cast(String(g), Number(conf), String(src || 'wand'), Number.isFinite(lat) ? lat : null),
   pose: p => { apiPose = ['left', 'right', 'duck', 'shield'].includes(p) ? p : null; },
   status: s => { netState = String(s); },
-  practiceDodge: need => practiceDodge(need),
+  practiceDodge: what => practiceDodge(what),
   recognize: pts => recognize(pts.map(p => Array.isArray(p) ? { x: p[0], y: p[1] } : p)),
   shapes: SHAPES,
   // for the write-up: dodges, hits and reaction times (seconds) this game

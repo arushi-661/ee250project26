@@ -17,8 +17,17 @@ Open http://localhost:8765. Opening `index.html` directly also works for mouse a
 - A real shape that no monster needs **fizzles** and resets your combo. A scribble the game can't read shows **?** with no penalty.
 - Combo multiplier = 1 + combo / 4 (rounded down). 10 points × multiplier per glyph, 25 × multiplier per kill. From combo 3, a gold chain beam links your last two hits.
 - A monster that reaches you costs a heart (5 total). Every second wave gives one back.
-- From wave 2, a monster occasionally spits at you (about every 10 to 14 seconds). You get an alarm sound, red pulsing screen edges, and a **DODGE** card at the top showing a little figure doing the move, what to do, and a countdown. An arrow at the warlock's feet points where to go, and the card turns green ("Good, hold it!") once you're in the right pose. The first attack gives you 4.5 seconds, later ones about 3. The other monsters slow down while you dodge.
-- Press **T** any time to practice a dodge (handy for learning the moves or checking the camera).
+- From wave 2, things start coming at you that you dodge with your body (about every 9 to 12 seconds, a bit more often in later waves). Each one sounds an alarm, pulses the screen edges red and shows a **DODGE** card at the top: what is coming, a little figure doing the move, what to do, and a countdown. An arrow at the warlock's feet points where to go, and the card turns green once you're in the right pose. The first one gives you 4.5 seconds, later ones about 3. The other monsters slow down while you dodge.
+
+| Hazard | From wave | What you see | Dodge |
+|---|---|---|---|
+| Spit | 2 | dashed aim line from a monster, then a glob | any of the 4 moves (the card says which) |
+| Meteor | 2 | red target on the ground on one side of you, then a falling rock | lean the **other** way |
+| Scythe | 3 | red band at head height, then a spinning blade sweeps through | duck |
+| Ember rain | 4 | sparks start falling, then pour down | shield, and **keep it up** until it stops (a slip under 0.35 s is forgiven) |
+
+From wave 4 (more often on boss waves), sometimes two hazards come back to back, 0.7 s apart.
+- Press **T** any time to practice a random hazard (handy for learning the moves or checking the camera).
 
 | Wave | New shape |
 |---|---|
@@ -67,6 +76,7 @@ The numbers live at the top of `js/pose.js` (`LEAN`, `DUCK`, `HOLD`) if dodges f
 | `window.spellcaster.cast(gesture, conf, src, latencyMs)` | anything else that classifies |
 | `window.spellcaster.pose('left' / 'right' / 'duck' / 'shield' / null)` | the webcam pose code (`js/pose.js`) |
 | `window.spellcaster.stats()` | dodge success rate and reaction times |
+| `window.spellcaster.practiceDodge('meteor')` | trigger one hazard (`spit`, `meteor`, `scythe`, `barrage`) |
 | `window.castGesture(name)` | quick tests from the browser console |
 | `index.html?ws=ws://HOST:PORT` | a plain WebSocket sending `"circle"` or `{"gesture":"circle"}` |
 | `index.html?mqtt=ws://HOST:9001` | a broker that isn't on this laptop |
