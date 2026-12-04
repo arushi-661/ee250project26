@@ -17,7 +17,8 @@ Open http://localhost:8765. Opening `index.html` directly also works for mouse a
 - A real shape that no monster needs **fizzles** and resets your combo. A scribble the game can't read shows **?** with no penalty.
 - Combo multiplier = 1 + combo / 4 (rounded down). 10 points × multiplier per glyph, 25 × multiplier per kill. From combo 3, a gold chain beam links your last two hits.
 - A monster that reaches you costs a heart (5 total). Every second wave gives one back.
-- From wave 2, a monster occasionally spits at you (about every 10 to 14 seconds, with 2 to 3 seconds of warning): lean, duck or shield before it lands. That part is for the webcam (MediaPipe pose).
+- From wave 2, a monster occasionally spits at you (about every 10 to 14 seconds). You get an alarm sound, red pulsing screen edges, and a **DODGE** card at the top showing a little figure doing the move, what to do, and a countdown. An arrow at the warlock's feet points where to go, and the card turns green ("Good, hold it!") once you're in the right pose. The first attack gives you 4.5 seconds, later ones about 3. The other monsters slow down while you dodge.
+- Press **T** any time to practice a dodge (handy for learning the moves or checking the camera).
 
 | Wave | New shape |
 |---|---|
@@ -53,6 +54,7 @@ The numbers live at the top of `js/pose.js` (`LEAN`, `DUCK`, `HOLD`) if dodges f
 | 1 to 8 | cast a glyph directly |
 | A / D / S / F | lean left, lean right, duck, shield |
 | C | webcam dodging on / recalibrate (Esc turns it off) |
+| T | practice a dodge right now |
 | Space or click | start / restart |
 | M | mute |
 | G | toggle the background colour grade |
