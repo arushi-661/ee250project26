@@ -33,7 +33,8 @@ def main():
 
     wand = WandListener(client_id="classify_live")
     wand.start()
-    wand.publish(config.TOPIC_MODE, "play")
+    # Tell the wand to stop classifying by itself, or every spell would be cast twice.
+    wand.publish(config.TOPIC_MODE, "laptop")
     if not wand.wait_for_wand():
         print("[warn] no IMU data yet - is the wand on?")
     print("listening for casts (Ctrl+C to stop)\n")
@@ -59,6 +60,9 @@ def main():
             print(f"  SPELL {gesture:<7} {conf:.2f}  {ms:.1f} ms")
     except KeyboardInterrupt:
         print("\nstopped")
+    finally:
+        wand.publish(config.TOPIC_MODE, "play")   # hand classifying back to the wand
+        time.sleep(0.2)
 
 
 if __name__ == "__main__":
