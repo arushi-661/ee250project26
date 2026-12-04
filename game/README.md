@@ -17,7 +17,7 @@ Open http://localhost:8765. Opening `index.html` directly also works for mouse a
 - A real shape that no monster needs **fizzles** and resets your combo. A scribble the game can't read shows **?** with no penalty.
 - Combo multiplier = 1 + combo / 4 (rounded down). 10 points × multiplier per glyph, 25 × multiplier per kill. From combo 3, a gold chain beam links your last two hits.
 - A monster that reaches you costs a heart (5 total). Every second wave gives one back.
-- From wave 2, monsters sometimes spit at you: lean, duck or shield before it lands. That part is for the webcam (MediaPipe pose).
+- From wave 2, a monster occasionally spits at you (about every 10 to 14 seconds, with 2 to 3 seconds of warning): lean, duck or shield before it lands. That part is for the webcam (MediaPipe pose).
 
 | Wave | New shape |
 |---|---|
