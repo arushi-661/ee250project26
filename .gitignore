@@ -1,0 +1,16 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Made by scripts, can always be regenerated
+data/fake/
+ml/models/
+ml/eval/
+
+# PlatformIO / Arduino builds
+.pio/
+build/
+
+# Mac
+.DS_Store
