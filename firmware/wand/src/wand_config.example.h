@@ -17,7 +17,7 @@
 #define TRIGGER_BUTTON 1   // button between the pin and GND
 #define TRIGGER_TOUCH 2    // foil pad wired to a touch-capable pin
 #define TRIGGER_MODE TRIGGER_BUTTON
-#define PIN_TRIGGER 4      // GPIO 1-14 are touch-capable on the S3
+#define PIN_TRIGGER 5      // the wand: button between GPIO 5 and GND (GPIO 1-14 can also do touch)
 #define TOUCH_RATIO 1.3f   // touched when the reading is 30% above the baseline
                            // (on the S3 the value goes UP when touched)
 
