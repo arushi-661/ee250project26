@@ -3,6 +3,7 @@ Train the random forest and measure how good it really is.
 
     python train_rf.py                    # real data in data/raw
     python train_rf.py --data ../data/fake
+    python train_rf.py --augment 5        # add 5 augmented copies of every training cast
 
 What it reports:
   1. Random 5-fold test: every cast is tested by a model that never
@@ -26,16 +27,18 @@ import joblib
 import numpy as np
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import accuracy_score, confusion_matrix
-from sklearn.model_selection import LeaveOneGroupOut, StratifiedKFold, cross_val_predict
+from sklearn.model_selection import LeaveOneGroupOut, StratifiedKFold
 
 import config
+from augment import augment_many
 from features import cast_features, feature_names, load_cast
 
 THRESHOLDS = np.round(np.arange(0.30, 0.95, 0.05), 2)
 
 
 def load_dataset(data_dir):
-    X, y, people = [], [], []
+    """Returns raw casts (for augmentation), their features, labels and who recorded them."""
+    casts, X, y, people = [], [], [], []
     for person_dir in sorted(p for p in Path(data_dir).iterdir() if p.is_dir()):
         for csv_path in sorted(person_dir.glob("*.csv")):
             label = csv_path.stem.rsplit("_", 1)[0]
@@ -44,10 +47,31 @@ def load_dataset(data_dir):
             samples, dur = load_cast(csv_path)
             if len(samples) < config.MIN_SAMPLES:
                 continue
+            casts.append((samples, dur))
             X.append(cast_features(samples, dur))
             y.append(label)
             people.append(person_dir.name)
-    return np.array(X), np.array(y), np.array(people)
+    return casts, np.array(X), np.array(y), np.array(people)
+
+
+def out_of_fold_probs(casts, X, y, splits, n_aug, classes, seed=0):
+    """Every cast gets predicted by a model that never saw it (or any
+    augmented copy of it). Returns probabilities, one row per cast,
+    columns in the order of `classes`."""
+    rng = np.random.default_rng(seed)
+    probs = np.zeros((len(y), len(classes)))
+    for train_idx, test_idx in splits:
+        X_train, y_train = [X[train_idx]], [y[train_idx]]
+        if n_aug > 0:   # augment training casts only
+            for i in train_idx:
+                for s, d in augment_many(*casts[i], n_aug, rng):
+                    X_train.append([cast_features(s, d)])
+                    y_train.append([y[i]])
+        model = new_model().fit(np.vstack(X_train), np.concatenate(y_train))
+        p = model.predict_proba(X[test_idx])
+        for j, c in enumerate(model.classes_):   # a fold may be missing a class
+            probs[test_idx, list(classes).index(c)] = p[:, j]
+    return probs
 
 
 def new_model():
@@ -109,22 +133,26 @@ def print_confusion(y, pred, title):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", default=str(config.RAW_DIR))
+    ap.add_argument("--augment", type=int, default=0, metavar="N",
+                    help="add N augmented copies of every training cast (try 5)")
     args = ap.parse_args()
 
-    X, y, people = load_dataset(args.data)
+    casts, X, y, people = load_dataset(args.data)
     if len(X) == 0:
         raise SystemExit(f"no casts found in {args.data}. Record some with record.py first.")
     print(f"\n{len(X)} casts, {X.shape[1]} features each, from {len(set(people))} people\n")
     print_counts(y, people)
-    results = {"n_casts": len(X), "people": sorted(set(people))}
+    if args.augment:
+        print(f"augmentation: {args.augment} extra copies of every training cast\n")
+    results = {"n_casts": len(X), "people": sorted(set(people)), "augment": args.augment}
+    classes = np.array(sorted(set(y)))
 
     # ---- 1. random 5-fold ----
     folds = min(5, min(Counter(y).values()))
     if folds < 2:
         raise SystemExit("need at least 2 casts of every gesture")
     cv = StratifiedKFold(n_splits=folds, shuffle=True, random_state=0)
-    probs = cross_val_predict(new_model(), X, y, cv=cv, method="predict_proba")
-    classes = np.array(sorted(set(y)))   # same order sklearn uses
+    probs = out_of_fold_probs(casts, X, y, cv.split(X, y), args.augment, classes)
     pred = classes[probs.argmax(axis=1)]
     acc = accuracy_score(y, pred)
     print(f"1) random {folds}-fold accuracy: {acc:.1%}")
@@ -133,8 +161,8 @@ def main():
 
     # ---- 2. leave-one-person-out ----
     if len(set(people)) >= 2:
-        lopo = cross_val_predict(new_model(), X, y, groups=people, cv=LeaveOneGroupOut(),
-                                 method="predict_proba")
+        lopo = out_of_fold_probs(casts, X, y, LeaveOneGroupOut().split(X, y, people),
+                                 args.augment, classes)
         lopo_pred = classes[lopo.argmax(axis=1)]
         lopo_acc = accuracy_score(y, lopo_pred)
         print(f"2) leave-one-person-out accuracy: {lopo_acc:.1%}   <- the honest number")
@@ -166,16 +194,24 @@ def main():
     results["confusion_labels"], results["confusion"] = labels, cm
 
     # ---- final model on all data ----
-    model = new_model().fit(X, y)
+    X_all, y_all = list(X), list(y)
+    if args.augment:
+        rng = np.random.default_rng(1)
+        for (s0, d0), label in zip(casts, y):
+            for s, d in augment_many(s0, d0, args.augment, rng):
+                X_all.append(cast_features(s, d))
+                y_all.append(label)
+    model = new_model().fit(np.array(X_all), np.array(y_all))
     top = np.argsort(model.feature_importances_)[::-1][:8]
     names = feature_names()
     print("most useful features:", ", ".join(names[i] for i in top))
 
     config.MODEL_DIR.mkdir(exist_ok=True)
-    joblib.dump({"model": model, "threshold": best["threshold"], "feature_names": names},
+    joblib.dump({"model": model, "threshold": best["threshold"], "feature_names": names,
+                 "augment": args.augment},
                 config.MODEL_PATH)
     config.RESULTS_DIR.mkdir(exist_ok=True)
-    out = config.RESULTS_DIR / "rf_results.json"
+    out = config.RESULTS_DIR / ("rf_aug_results.json" if args.augment else "rf_results.json")
     out.write_text(json.dumps(results, indent=2))
     print(f"\nsaved model -> {config.MODEL_PATH}")
     print(f"saved numbers -> {out}")

@@ -25,7 +25,7 @@ canvas{display:block;background:#07040a;border-radius:8px;touch-action:none;curs
 </head>
 <body>
 <div id="wrap"><canvas id="c" aria-label="Runecaster game"></canvas></div>
-<div id="note">Prototype: mouse and keyboard stand in for the wand, rune station and webcam. Sample game, not connected to hardware.</div>
+<div id="note">Mouse and keyboard always work. Spells from the wand arrive over MQTT (ws://localhost:9001) when the broker is running.</div>
 <script>
 {
 const W=960,H=600,HX=480,HY=232;
@@ -45,6 +45,7 @@ const ATKS=Object.keys(ATK);
 let st='title',t=0,score=0,best=0,lives=5,combo=0,wave=0,toSpawn=0,spawnT=0,banner=0,bannerA='',bannerB='';
 let mons=[],parts=[],beams=[],floats=[],fades=[],trail=[],drawing=false,shake=0,flash=0,overT=0;
 let charge={el:null,n:0},runeFlash={fire:0,ice:0,bolt:0};
+let netState='keyboard only';
 let held={left:false,right:false,duck:false,shield:false},apiPose=null,camX=0,camY=0;
 let aim={x:480,y:300},aimStart=null,lastCast=null,muted=false,ac=null;
 try{best=parseInt(localStorage.getItem('runecaster_best')||'0',10)||0;}catch(e){}
@@ -102,10 +103,10 @@ const hurt=msg=>{lives--;flash=1;shake=14;combo=0;sfx.hurt();floater(HX,330,msg,
 const HAND={x:868,y:560};
 const wandTip=()=>{const a=Math.atan2(aim.y-HAND.y,aim.x-HAND.x);return{x:HAND.x+Math.cos(a)*150,y:HAND.y+Math.sin(a)*150,a};};
 
-const cast=(g,conf,src)=>{
+const cast=(g,conf,src,lat)=>{
   if(st!=='play'||!GEST.includes(g))return;
   const at=aimStart||aim;aimStart=null;
-  lastCast={g,conf,lat:Math.round(rnd(55,115)),src,res:''};
+  lastCast={g,conf,lat:lat!=null?Math.round(lat):null,src,res:''};
   if(conf<.6){lastCast.res='rejected';floater(at.x,at.y-30,'Rejected: low confidence','#9b8a8a');sfx.miss();return;}
   if(!mons.length){lastCast.res='no target';return;}
   const d=q=>Math.hypot(q.sx+camX-at.x,q.sy+camY-at.y);
@@ -293,10 +294,10 @@ const drawPanel=()=>{
   ctx.save();ctx.fillStyle='rgba(10,3,7,.8)';ctx.strokeStyle='rgba(193,18,31,.55)';ctx.lineWidth=1.2;ctx.beginPath();ctx.roundRect(x,y,w,h,6);ctx.fill();ctx.stroke();ctx.restore();
   txt('Live inputs',x+10,y+19,13,'#c1121f','left');
   const row=(i,label,val,dot)=>{const yy=y+40+i*19;ctx.fillStyle=dot;ctx.beginPath();ctx.arc(x+14,yy-4,3.5,0,7);ctx.fill();txt(label,x+24,yy,11,'#8a7a7a','left');txt(val,x+w-10,yy,11,'#e8dcc8','right');};
-  row(0,'Wand','simulated','#ffb347');row(1,'Cast',lastCast?lastCast.g+' '+lastCast.res:'none yet','#ffb347');
+  row(0,'Wand',netState,netState==='connected'?'#8fe9a8':'#ffb347');row(1,'Cast',lastCast?lastCast.g+' '+lastCast.res:'none yet','#ffb347');
   row(2,'Rune',charge.el?ELEM[charge.el].name+' x'+charge.n:'empty',charge.el?ELEM[charge.el].c:'#4a3a40');row(3,'Pose',pose(),'#8fe9a8');
   if(lastCast){const bx=x+10,by=y+h-12,bw=w-20;ctx.fillStyle='rgba(255,255,255,.1)';ctx.fillRect(bx,by,bw,5);ctx.fillStyle=lastCast.conf>=.9?'#ffd23a':lastCast.conf>=.6?'#8fe9a8':'#ff4d5a';ctx.fillRect(bx,by,bw*lastCast.conf,5);
-    ctx.fillStyle='#e8dcc8';ctx.fillRect(bx+bw*.6-1,by-3,2,11);txt('conf '+lastCast.conf.toFixed(2)+'   '+lastCast.lat+' ms',bx,by-5,10,'#bba9a9','left');}
+    ctx.fillStyle='#e8dcc8';ctx.fillRect(bx+bw*.6-1,by-3,2,11);txt('conf '+lastCast.conf.toFixed(2)+(lastCast.lat!=null?'   '+lastCast.lat+' ms':'   ('+lastCast.src+')'),bx,by-5,10,'#bba9a9','left');}
 };
 const drawHealth=()=>{for(let i=0;i<5;i++){const x=W-30-i*30,y=26,on=i<lives;ctx.save();ctx.translate(x,y);ctx.rotate(Math.PI/4);ctx.shadowColor='#ff1f3a';ctx.shadowBlur=on?14:0;ctx.fillStyle=on?'#c1121f':'rgba(40,10,16,.9)';ctx.strokeStyle=on?'#ff6b7a':'#4a2a30';ctx.lineWidth=1.5;ctx.fillRect(-8,-8,16,16);ctx.strokeRect(-8,-8,16,16);ctx.restore();}};
 const drawTrail=(pts,al,c)=>{if(pts.length<2)return;ctx.save();ctx.globalAlpha=al;ctx.lineCap='round';ctx.lineJoin='round';ctx.shadowColor=c;ctx.shadowBlur=16;ctx.strokeStyle=c;ctx.lineWidth=7;ctx.beginPath();pts.forEach((p,i)=>i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));ctx.stroke();ctx.shadowBlur=0;ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.stroke();ctx.restore();};
@@ -376,7 +377,8 @@ addEventListener('blur',()=>{held={left:false,right:false,duck:false,shield:fals
 
 /* Hook for the real build: MQTT/vision code calls these instead of the mouse and keyboard. */
 window.runecaster={
-  cast:(g,conf)=>{aimStart={x:aim.x,y:aim.y};cast(String(g),Number(conf)||0,'wand');},
+  cast:(g,conf,src,lat)=>{aimStart={x:aim.x,y:aim.y};cast(String(g),Number(conf)||0,String(src||'wand'),Number.isFinite(lat)?lat:null);},
+  status:s=>{netState=String(s);},
   rune:el=>rune(String(el)),
   pose:p=>{apiPose=['left','right','duck','shield'].includes(p)?p:null;},
   aim:(nx,ny)=>{aim={x:Math.max(0,Math.min(1,nx))*W,y:Math.max(0,Math.min(1,ny))*H};}
@@ -387,5 +389,7 @@ const frame=now=>{const dt=Math.min(.05,(now-last)/1000);last=now;update(dt);dra
 requestAnimationFrame(frame);
 }
 </script>
+<script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
+<script src="js/mqtt.js"></script>
 </body>
 </html>

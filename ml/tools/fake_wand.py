@@ -9,6 +9,7 @@ Then type a gesture name (left, right, up, down, stab, circle, junk)
 and press Enter to "cast" it.
 """
 import json
+import os
 import sys
 import threading
 import time
@@ -29,7 +30,7 @@ def now_ms():
 
 
 def main():
-    client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="fake_wand")
+    client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"fake_wand_{os.getpid()}")
     try:
         client.connect(config.BROKER_HOST, config.BROKER_PORT)
     except OSError:
