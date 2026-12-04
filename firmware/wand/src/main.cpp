@@ -41,8 +41,8 @@ static bool mpuBegin() {
   Wire.begin(PIN_SDA, PIN_SCL, 400000);
   mpuWrite(0x6B, 0x00);  // wake up (it starts asleep)
   mpuWrite(0x1A, 0x03);  // low-pass filter ~44 Hz: removes buzz above what a hand can do
-  mpuWrite(0x1B, 0x00);  // gyro  +-250 deg/s  -> 131 per deg/s
-  mpuWrite(0x1C, 0x00);  // accel +-2 g        -> 16384 per g
+  mpuWrite(0x1B, 0x08);  // gyro  +-500 deg/s  -> 65.5 per deg/s (a fast wand flick goes past 250)
+  mpuWrite(0x1C, 0x08);  // accel +-4 g        -> 8192 per g (a flick goes past 2 g)
   Wire.beginTransmission(MPU);
   Wire.write(0x75);      // WHO_AM_I register
   Wire.endTransmission(false);
@@ -58,12 +58,12 @@ static bool mpuRead(float *out6) {
   if (Wire.requestFrom(MPU, (uint8_t)14) != 14) return false;
   int16_t v[7];
   for (int i = 0; i < 7; i++) v[i] = (int16_t)((Wire.read() << 8) | Wire.read());
-  out6[0] = v[0] / 16384.0f;
-  out6[1] = v[1] / 16384.0f;
-  out6[2] = v[2] / 16384.0f;
-  out6[3] = v[4] / 131.0f;  // v[3] is temperature, skipped
-  out6[4] = v[5] / 131.0f;
-  out6[5] = v[6] / 131.0f;
+  out6[0] = v[0] / 8192.0f;
+  out6[1] = v[1] / 8192.0f;
+  out6[2] = v[2] / 8192.0f;
+  out6[3] = v[4] / 65.5f;  // v[3] is temperature, skipped
+  out6[4] = v[5] / 65.5f;
+  out6[5] = v[6] / 65.5f;
   return true;
 }
 
