@@ -15,6 +15,7 @@ build/
 # Mac
 .DS_Store
 ml/tools/features_cli
+ml/tools/model_cli
 
 # Wand Wi-Fi password lives here
 firmware/wand/src/wand_config.h
