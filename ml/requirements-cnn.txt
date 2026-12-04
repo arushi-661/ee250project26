@@ -1,0 +1,3 @@
+# Only needed for train_cnn.py (the CNN comparison)
+-r requirements.txt
+torch

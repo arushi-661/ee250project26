@@ -5,8 +5,8 @@ A mixed-reality spellcasting game for an AI/ML class project. Cast spells with a
 | Folder | What's in it |
 |---|---|
 | `ml/` | Recording, feature extraction, random forest training, live classifier. Start with [ml/README.md](ml/README.md). |
-| `game/` | The browser game (Runecaster). Open `game/index.html` and play with mouse and keyboard. |
-| `firmware/wand/` | Wand ESP32 code (to do) |
+| `game/` | The browser game (Runecaster). Works with mouse and keyboard, and receives spells over MQTT (`game/js/mqtt.js`). |
+| `firmware/wand/` | Wand ESP32 code: streams the IMU and classifies casts on the wand. See [firmware/wand/README.md](firmware/wand/README.md). |
 | `firmware/rune/` | Rune station ESP32 code (cut for now, only if there's time) |
 | `data/raw/` | Recorded casts: `<person>/<gesture>_<n>.csv` |
 | `mosquitto.conf` | MQTT broker settings: `/opt/homebrew/sbin/mosquitto -c mosquitto.conf -v` |

@@ -41,7 +41,9 @@ If the wand can't connect, check that both are on the same Wi-Fi and that macOS 
 | Check the wand is streaming | `mosquitto_sub -t 'wand/#' -v` | IMU batches scrolling, trigger messages when you squeeze |
 | Record | `.venv/bin/python record.py` | `data/raw/<person>/<gesture>_<n>.csv` |
 | Train | `.venv/bin/python train_rf.py` | accuracy numbers, `models/rf.joblib`, `eval/rf_results.json` |
-| Play | `.venv/bin/python classify_live.py` | spells published to `wand/spell` for the game |
+| Play (laptop classifies) | `.venv/bin/python classify_live.py` | spells published to `wand/spell` for the game |
+| Put the model on the wand | `.venv/bin/python export_model.py` | `firmware/wand/src/model.h`, checked against Python |
+| Compare with a CNN | `.venv/bin/python train_cnn.py` | CNN accuracy next to the forest's |
 
 ### Recording tips
 
@@ -57,6 +59,29 @@ If the wand can't connect, check that both are on the same Wi-Fi and that macOS 
 2. **Leave-one-person-out**: trained on everyone except one person, tested on them. This is the number to put in the write-up.
 3. **Threshold table**: for each confidence cutoff, how many real spells cast correctly, how many cast the wrong spell, and how many junk movements cast by accident. The script picks the cutoff that best balances these (wrong spells and accidental casts count double, because they feel worse to the player than a miss). It never picks below 0.4 (`MIN_THRESHOLD` in `config.py`).
 4. **Confusion matrix**: which gestures get mixed up. If two are often confused, record more of both or make the gestures more different.
+
+### Augmentation
+
+```bash
+.venv/bin/python train_rf.py --augment 5
+```
+
+Adds 5 slightly changed copies of every training cast: tilted up to 15 degrees, 0.8x to 1.2x speed, 0.9x to 1.1x strength, plus a little noise. Only training casts get copies, never test casts, so the accuracy number stays honest. Run with and without `--augment` and compare the leave-one-person-out numbers: that comparison is a good result for the write-up.
+
+### On-device classification
+
+`export_model.py` writes the forest as C code (`model.h`), compiles it on the laptop, and checks its probabilities match scikit-learn's exactly before you upload. `tools/check_features_c.py` does the same check for the C feature code (`features.h`). If you change `features.py`, change `features.h` the same way and rerun that check.
+
+We wrote our own exporter instead of using micromlgen because micromlgen only gives the winning gesture, and the game needs a confidence number for the threshold and critical hits.
+
+### CNN comparison
+
+```bash
+.venv/bin/pip install -r requirements-cnn.txt
+.venv/bin/python train_cnn.py
+```
+
+A small 1D CNN (about 12,000 weights) that learns from the raw 64-step signal instead of our 71 hand-picked features, tested exactly the same way as the forest. Run `train_rf.py` on the same data first and it prints the two side by side. With only a few hundred casts the forest often wins, which is a fine result to report.
 
 ## 4. Testing without the wand
 
@@ -78,6 +103,14 @@ To test the live parts, run the broker, then in two more terminals:
 ```
 
 Type a gesture name (like `left`) into the fake wand and the classifier should print `SPELL left`. `record.py` works with the fake wand too.
+
+To see spells land in the game, serve the game folder and open it (browsers block some features on `file://` pages):
+
+```bash
+cd ../game && python3 -m http.server 8765
+```
+
+Open http://localhost:8765, press Space, and check the panel says **Wand: connected**. Charge an element (Q/W/E), then cast the gesture shown on a monster from the fake wand.
 
 ## 5. Wand MQTT format (for the firmware)
 
@@ -104,7 +137,7 @@ The Python side expects exactly this. `tools/fake_wand.py` is a working referenc
 
 **Why timestamps from the wand?** The laptop cuts a cast by keeping readings between "down" and "up". Wi-Fi delivers messages a bit late and unevenly, so using arrival time would chop off the start or end of casts. The wand's own clock doesn't have that problem.
 
-**`wand/mode`** (laptop to wand): `record` or `play`. `record.py` sends `record` at start and `play` when it quits. In `play` mode the wand can classify on its own later (Saturday's on-device step).
+**`wand/mode`** (laptop to wand): `record`, `play` or `laptop`. `record.py` sends `record` while recording. `classify_live.py` sends `laptop` so the wand stops classifying by itself (otherwise every spell would be cast twice). Both send `play` when they quit, which hands classifying back to the wand.
 
 **`wand/spell`** (classifier to game):
 
@@ -112,7 +145,7 @@ The Python side expects exactly this. `tools/fake_wand.py` is a working referenc
 {"t": 1796421463039, "gesture": "left", "conf": 0.9, "src": "laptop"}
 ```
 
-The on-device classifier should send the same thing with `"src": "wand"`.
+The wand sends the same thing with `"src": "wand"` plus `"infer_us"`, the time the ESP32 took to classify in microseconds.
 
 ## Files
 
@@ -124,6 +157,7 @@ The on-device classifier should send the same thing with `"src": "wand"`.
 | `record.py` | Records training casts. |
 | `train_rf.py` | Trains and evaluates the random forest. |
 | `classify_live.py` | Live laptop classifier (the backup if on-device doesn't work). |
-| `tools/` | Fake data and fake wand for testing without hardware. |
-
-**Next up (Saturday):** `augment.py`, `export_model.py` (micromlgen to `model.h`), `train_cnn.py`.
+| `augment.py` | Makes varied copies of casts for training. |
+| `export_model.py` | Writes the forest to `firmware/wand/src/model.h` and checks it. |
+| `train_cnn.py` | 1D CNN, evaluated the same way as the forest. |
+| `tools/` | Fake data, fake wand, and the C-vs-Python feature check. |
