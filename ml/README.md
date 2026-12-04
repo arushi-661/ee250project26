@@ -19,7 +19,7 @@ brew install mosquitto
 From the `spellcaster/` folder (one level up from `ml/`):
 
 ```bash
-mosquitto -c mosquitto.conf -v
+/opt/homebrew/sbin/mosquitto -c mosquitto.conf -v
 ```
 
 Leave that terminal open. `-v` prints every connection, which is handy for checking that the wand connected.

@@ -30,7 +30,10 @@ def now_ms():
 
 def main():
     client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="fake_wand")
-    client.connect(config.BROKER_HOST, config.BROKER_PORT)
+    try:
+        client.connect(config.BROKER_HOST, config.BROKER_PORT)
+    except OSError:
+        raise SystemExit("Could not reach the MQTT broker. Is Mosquitto running? (see README)")
     client.loop_start()
     rng = np.random.default_rng()
 

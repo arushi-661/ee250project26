@@ -47,7 +47,7 @@ class WandListener:
         except OSError:
             raise SystemExit(
                 f"Could not reach the MQTT broker at {config.BROKER_HOST}:{config.BROKER_PORT}.\n"
-                "Is Mosquitto running?  (brew services start mosquitto)"
+                "Is Mosquitto running? (see README step 2)"
             )
         self.client.loop_start()
 

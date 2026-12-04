@@ -9,7 +9,7 @@ A mixed-reality spellcasting game for an AI/ML class project. Cast spells with a
 | `firmware/wand/` | Wand ESP32 code (to do) |
 | `firmware/rune/` | Rune station ESP32 code (cut for now, only if there's time) |
 | `data/raw/` | Recorded casts: `<person>/<gesture>_<n>.csv` |
-| `mosquitto.conf` | MQTT broker settings: `mosquitto -c mosquitto.conf -v` |
+| `mosquitto.conf` | MQTT broker settings: `/opt/homebrew/sbin/mosquitto -c mosquitto.conf -v` |
 
 ## Quick test with no hardware
 
