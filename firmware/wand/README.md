@@ -12,8 +12,8 @@ Reads the IMU 100 times a second, streams it to the laptop over MQTT, and classi
 | SCL | GPIO 9 |
 
 **Trigger** (pick one, set `TRIGGER_MODE` in `wand_config.h`):
-- **Push button:** one leg to GPIO 4, the other to GND. No resistor needed (the internal pull-up is used).
-- **Foil touch pad:** a wire from GPIO 4 to a strip of aluminum foil on the grip. At boot the wand measures the pad untouched for 0.5 s, so **don't hold the grip while it starts up**.
+- **Push button:** one leg to GPIO 5, the other to GND. No resistor needed (the internal pull-up is used).
+- **Foil touch pad:** a wire from GPIO 5 to a strip of aluminum foil on the grip. At boot the wand measures the pad untouched for 0.5 s, so **don't hold the grip while it starts up**.
 
 Different pins on your board? Change them in `wand_config.h`.
 
