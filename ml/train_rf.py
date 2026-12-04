@@ -75,7 +75,7 @@ def out_of_fold_probs(casts, X, y, splits, n_aug, classes, seed=0):
 
 
 def new_model():
-    # class_weight="balanced": if junk has more casts than "stab", the
+    # class_weight="balanced": if junk has more casts than "zigzag", the
     # model isn't rewarded for just guessing the common class.
     return RandomForestClassifier(
         n_estimators=config.N_TREES, max_depth=config.MAX_DEPTH,

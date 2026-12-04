@@ -5,7 +5,8 @@ before the wand works, and as a reference for the firmware author.
 
     python tools/fake_wand.py
 
-Then type a gesture name (left, right, up, down, stab, circle, junk)
+Then type a gesture name (horizontal, vertical, slash, backslash, vee,
+caret, circle, zigzag, junk)
 and press Enter to "cast" it.
 """
 import json

@@ -18,7 +18,7 @@ TOPIC_SPELL = "wand/spell"     # classifier -> game
 # ---------- Gestures ----------
 # "junk" = random movement that is NOT a spell. Training on it teaches
 # the model to say "that was nothing" instead of guessing a spell.
-GESTURES = ["left", "right", "up", "down", "stab", "circle"]
+GESTURES = ["horizontal", "vertical", "slash", "backslash", "vee", "caret", "circle", "zigzag"]  # same names as the game
 JUNK = "junk"
 LABELS = GESTURES + [JUNK]
 

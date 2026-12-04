@@ -47,7 +47,8 @@ If the wand can't connect, check that both are on the same Wi-Fi and that macOS 
 
 ### Recording tips
 
-- Aim for **20 casts of each of the 7 labels per person** (6 gestures plus junk). Two people means you can run leave-one-person-out testing, which is the honest accuracy number.
+- The 8 shapes are the same as in the game: horizontal, vertical, slash `/`, backslash `\`, vee `V`, caret `^`, circle, zigzag `Z`. Draw them in the air facing the screen, about half a metre across. Either direction counts, so record **both directions** (half each).
+- Aim for **20 casts of each of the 9 labels per person** (8 shapes plus junk). Two people means you can run leave-one-person-out testing, which is the honest accuracy number.
 - **Vary your casts** a little: faster, slower, bigger, smaller. The model only learns what it has seen.
 - **Junk** = squeeze the grip while doing non-spell things (picking the wand up, scratching your head, pointing at the screen, half a gesture). This teaches the model to cast nothing on an accidental squeeze.
 - Messed up a cast? **Quickly tap the grip** (under 0.15 s) and the last saved cast is deleted.
@@ -59,6 +60,15 @@ If the wand can't connect, check that both are on the same Wi-Fi and that macOS 
 2. **Leave-one-person-out**: trained on everyone except one person, tested on them. This is the number to put in the write-up.
 3. **Threshold table**: for each confidence cutoff, how many real spells cast correctly, how many cast the wrong spell, and how many junk movements cast by accident. The script picks the cutoff that best balances these (wrong spells and accidental casts count double, because they feel worse to the player than a miss). It never picks below 0.4 (`MIN_THRESHOLD` in `config.py`).
 4. **Confusion matrix**: which gestures get mixed up. If two are often confused, record more of both or make the gestures more different.
+
+### What the features are, and a result worth reporting
+
+Each cast becomes 91 numbers (`features.py` explains each one). The first version had only 71: per-axis summaries like average, spread, peaks and FFT bands. On fake data that version scored **72.5%** leave-one-person-out, mixing up **slash with backslash** and **vee with caret**.
+
+- Slash and backslash have the same per-axis numbers. They only differ in whether moving right happens together with moving up or down, so we added the **correlation** between the up/down and left/right axes.
+- Vee (down then up) and caret (up then down) differ only in order, which per-axis summaries throw away, so we added each axis's **average over the first, middle and last third**.
+
+With those 20 extra numbers it scored **95.6%**, and the new correlation feature became the single most useful one. Re-check this with real recordings, because fake data is cleaner than real hands.
 
 ### Augmentation
 
@@ -72,7 +82,7 @@ Adds 5 slightly changed copies of every training cast: tilted up to 15 degrees, 
 
 `export_model.py` writes the forest as C code (`model.h`), compiles it on the laptop, and checks its probabilities match scikit-learn's exactly before you upload. `tools/check_features_c.py` does the same check for the C feature code (`features.h`). If you change `features.py`, change `features.h` the same way and rerun that check.
 
-We wrote our own exporter instead of using micromlgen because micromlgen only gives the winning gesture, and the game needs a confidence number for the threshold and critical hits.
+We wrote our own exporter instead of using micromlgen because micromlgen only gives the winning gesture, and we need a confidence number for the threshold.
 
 ### CNN comparison
 
@@ -81,7 +91,7 @@ We wrote our own exporter instead of using micromlgen because micromlgen only gi
 .venv/bin/python train_cnn.py
 ```
 
-A small 1D CNN (about 12,000 weights) that learns from the raw 64-step signal instead of our 71 hand-picked features, tested exactly the same way as the forest. Run `train_rf.py` on the same data first and it prints the two side by side. With only a few hundred casts the forest often wins, which is a fine result to report.
+A small 1D CNN (about 12,000 weights) that learns from the raw 64-step signal instead of our 91 hand-picked features, tested exactly the same way as the forest. Run `train_rf.py` on the same data first and it prints the two side by side. With only a few hundred casts the forest often wins, which is a fine result to report.
 
 ## 4. Testing without the wand
 
@@ -110,7 +120,7 @@ To see spells land in the game, serve the game folder and open it (browsers bloc
 cd ../game && python3 -m http.server 8765
 ```
 
-Open http://localhost:8765, press Space, and check the panel says **Wand: connected**. Charge an element (Q/W/E), then cast the gesture shown on a monster from the fake wand.
+Open http://localhost:8765, press Space, and check the top right says **wand connected**. Type the glyph shown over a monster into the fake wand (like `slash`) and watch it hit. The line above the legend shows what arrived, its confidence and the delay.
 
 ## 5. Wand MQTT format (for the firmware)
 
@@ -152,7 +162,7 @@ The wand sends the same thing with `"src": "wand"` plus `"infer_us"`, the time t
 | File | What it does |
 |---|---|
 | `config.py` | All shared settings (topics, gestures, model size, paths). Change things here. |
-| `features.py` | Turns one cast into 71 numbers. Run it on a CSV to see them. |
+| `features.py` | Turns one cast into 91 numbers. Run it on a CSV to see them. |
 | `wand_listener.py` | MQTT listener that cuts the stream into casts. Used by record and classify. |
 | `record.py` | Records training casts. |
 | `train_rf.py` | Trains and evaluates the random forest. |

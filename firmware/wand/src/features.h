@@ -1,21 +1,25 @@
 // features.h: the C version of ml/features.py.
 //
-// It MUST produce the same 71 numbers as the Python code, in the same order,
+// It MUST produce the same 91 numbers as the Python code, in the same order,
 // or the model trained in Python will see garbage on the wand.
 // Check with:  ml/.venv/bin/python ml/tools/check_features_c.py
 //
-// Order: for each channel (ax ay az gx gy gz amag):
-//   mean, std, min, max, range, energy, fft1_2, fft3_5, fft6_10, fft11_32
-// then cast duration in seconds as the last number.
+// Order:
+//   1. for each channel (ax ay az gx gy gz amag):
+//        mean, std, min, max, range, energy, fft1_2, fft3_5, fft6_10, fft11_32
+//   2. for each raw channel (ax..gz): mean of the first, middle, last third
+//   3. correlation(ax, az), correlation(gx, gz)
+//   4. cast duration in seconds
 #pragma once
 #include <math.h>
 
 #define FEAT_RESAMPLE 64
 #define FEAT_CHANNELS 7
 #define FEAT_PER_CHANNEL 10
-#define FEAT_N (FEAT_CHANNELS * FEAT_PER_CHANNEL + 1)   // 71
+#define FEAT_N (FEAT_CHANNELS * FEAT_PER_CHANNEL + 6 * 3 + 2 + 1)   // 91
 
 static const int FEAT_BANDS[4][2] = {{1, 2}, {3, 5}, {6, 10}, {11, 32}};
+static const int FEAT_THIRDS[3][2] = {{0, 21}, {21, 43}, {43, 64}};
 
 // Stretch/squash one column of `samples` (n rows x 6) to FEAT_RESAMPLE points,
 // using straight-line interpolation (same as numpy.interp on linspace).
@@ -67,6 +71,23 @@ static void feat_channel(const float *x, float *out) {
   }
 }
 
+// Pearson correlation of two FEAT_RESAMPLE-long signals (0 if either is flat).
+static float feat_corr(const float *a, const float *b) {
+  const int N = FEAT_RESAMPLE;
+  float ma = 0, mb = 0;
+  for (int i = 0; i < N; i++) { ma += a[i]; mb += b[i]; }
+  ma /= N; mb /= N;
+  float sab = 0, saa = 0, sbb = 0;
+  for (int i = 0; i < N; i++) {
+    sab += (a[i] - ma) * (b[i] - mb);
+    saa += (a[i] - ma) * (a[i] - ma);
+    sbb += (b[i] - mb) * (b[i] - mb);
+  }
+  float sa = sqrtf(saa / N), sb = sqrtf(sbb / N);
+  if (sa < 1e-6f || sb < 1e-6f) return 0;
+  return (sab / N) / (sa * sb);
+}
+
 // samples: n rows of {ax, ay, az, gx, gy, gz}. out: FEAT_N floats.
 static void compute_features(const float (*samples)[6], int n, float duration_s, float *out) {
   float r[FEAT_CHANNELS][FEAT_RESAMPLE];
@@ -74,5 +95,14 @@ static void compute_features(const float (*samples)[6], int n, float duration_s,
   for (int j = 0; j < FEAT_RESAMPLE; j++)
     r[6][j] = sqrtf(r[0][j] * r[0][j] + r[1][j] * r[1][j] + r[2][j] * r[2][j]);
   for (int c = 0; c < FEAT_CHANNELS; c++) feat_channel(r[c], out + c * FEAT_PER_CHANNEL);
-  out[FEAT_N - 1] = duration_s;
+  int k = FEAT_CHANNELS * FEAT_PER_CHANNEL;
+  for (int c = 0; c < 6; c++)
+    for (int s = 0; s < 3; s++) {
+      float sum = 0;
+      for (int i = FEAT_THIRDS[s][0]; i < FEAT_THIRDS[s][1]; i++) sum += r[c][i];
+      out[k++] = sum / (FEAT_THIRDS[s][1] - FEAT_THIRDS[s][0]);
+    }
+  out[k++] = feat_corr(r[0], r[2]);
+  out[k++] = feat_corr(r[3], r[5]);
+  out[k] = duration_s;
 }

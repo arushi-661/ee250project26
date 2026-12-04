@@ -8,7 +8,7 @@ random forest, so the write-up can compare the two fairly.
 Needs PyTorch:  .venv/bin/pip install -r requirements-cnn.txt
 
 Random forest vs CNN, the question we're answering:
-  - The forest uses 71 numbers WE chose (mean, std, FFT bands...).
+  - The forest uses 91 numbers WE chose (mean, std, FFT bands, thirds...).
   - The CNN looks at the whole 64-step signal and learns its own
     patterns ("filters") from the data.
   - CNNs usually need more data. With ~280 casts, the forest may win.
@@ -26,7 +26,7 @@ from sklearn.model_selection import LeaveOneGroupOut, StratifiedKFold
 
 import config
 from augment import augment_many
-from features import resample
+from features import feature_names, resample
 from train_rf import load_dataset, pick_threshold, print_confusion, threshold_table
 
 EPOCHS = 60
@@ -165,7 +165,7 @@ def main():
             print(f"\n{'':>14}{'forest':>10}{'CNN':>10}")
             label = "LOPO accuracy" if key == "lopo_accuracy" else "5-fold acc."
             print(f"{label:>14}{rf[key]:>10.1%}{results[key]:>10.1%}")
-            print(f"{'size':>14}{'71 feats':>10}{n_params:>10,}")
+            print(f"{'size':>14}{str(len(feature_names())) + ' feats':>10}{n_params:>10,}")
 
     config.RESULTS_DIR.mkdir(exist_ok=True)
     out = config.RESULTS_DIR / ("cnn_aug_results.json" if args.augment else "cnn_results.json")
