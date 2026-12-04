@@ -133,8 +133,8 @@ The Python side expects exactly this. `tools/fake_wand.py` is a working referenc
 ```
 
 - `t_ms`: milliseconds from the wand's NTP-synced clock (Unix time in ms, so use a 64-bit integer)
-- `ax ay az`: acceleration in **g** (MPU6050 at ±2 g: raw / 16384)
-- `gx gy gz`: rotation in **degrees per second** (MPU6050 at ±250 °/s: raw / 131)
+- `ax ay az`: acceleration in **g** (MPU6050 at ±4 g: raw / 8192)
+- `gx gy gz`: rotation in **degrees per second** (MPU6050 at ±500 °/s: raw / 65.5)
 
 **`wand/trigger`** (wand to laptop), sent when the grip is pressed and released:
 
