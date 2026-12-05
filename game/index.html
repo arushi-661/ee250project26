@@ -61,7 +61,8 @@ const DODGES = {
   left:   { key: 'A', text: 'Lean left (A)',  title: 'LEAN LEFT',  how: 'Step or lean to your left' },
   right:  { key: 'D', text: 'Lean right (D)', title: 'LEAN RIGHT', how: 'Step or lean to your right' },
   duck:   { key: 'S', text: 'Duck (S)',       title: 'DUCK',       how: 'Crouch down' },
-  shield: { key: 'F', text: 'Shield (F)',     title: 'SHIELD',     how: 'Raise a hand above your head' },
+  shield: { key: 'F', text: 'Shield (F)',     title: 'SHIELD',     how: 'Raise a hand (or point the wand up)' },
+  jump:   { key: 'W', text: 'Jump (W)',       title: 'JUMP',       how: 'Jump! (or bounce up on your toes)' },
 };
 // Things you have to dodge. Each one has its own look and its own move.
 const HAZARDS = {
@@ -69,7 +70,12 @@ const HAZARDS = {
   meteor:  { name: 'METEOR',     wave: 2 },   // a rock lands on one side: lean the other way
   scythe:  { name: 'SCYTHE',     wave: 3 },   // a blade sweeps at head height: duck
   barrage: { name: 'EMBER RAIN', wave: 4 },   // fire rains down: keep your shield up the whole time
+  shockwave: { name: 'SHOCKWAVE', wave: 3 },  // a wave rolls along the ground: jump over it
 };
+// Physical moves on top of the drawn shapes
+const NOVA_NEED = 8;        // successful casts to charge the Nova
+const BOLT_COOLDOWN = 0.8;  // s between wand-thrust bolts
+const LEAN_DX = 110;        // how far the warlock slides when you lean
 
 /* =====================================================================
    State
@@ -79,7 +85,8 @@ let toSpawn = 0, spawnT = 0, banner = 0, bannerA = '', bannerB = [], bossPending
 let mons = [], dying = [], parts = [], beams = [], floats = [], fades = [], chains = [];
 let trail = [], drawing = false, shake = 0, flash = 0, overT = 0, castT = 0, lastHit = null, prevHit = null;
 let attack = null, attackT = 9, hazardQueue = [], dodgeStats = { dodged: 0, hit: 0, reactions: [] };
-let held = { left: false, right: false, duck: false, shield: false }, apiPose = null, heroDX = 0, heroDY = 0;
+let held = { left: false, right: false, duck: false, shield: false, jump: false }, wandShield = false, apiPose = null, heroDX = 0, heroDY = 0;
+let nova = 0, novaFx = 0, boltCool = 0, moveStats = { bolts: 0, novas: 0, wand_shields: 0 };
 let lastCast = null, netState = 'keyboard', muted = false, graded = true, ac = null, facing = 1, target = null;
 try { best = parseInt(localStorage.getItem('spellcaster_best') || '0', 10) || 0; } catch (e) {}
 
@@ -87,7 +94,7 @@ const rnd = (a, b) => a + Math.random() * (b - a);
 const pick = a => a[Math.floor(Math.random() * a.length)];
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const mult = () => 1 + Math.floor(combo / 4);
-const pose = () => held.shield ? 'shield' : held.duck ? 'duck' : held.left ? 'left' : held.right ? 'right' : (apiPose || 'neutral');
+const pose = () => (held.shield || wandShield) ? 'shield' : held.jump ? 'jump' : held.duck ? 'duck' : held.left ? 'left' : held.right ? 'right' : (apiPose || 'neutral');
 const unlocked = () => { let s = []; for (let w = 1; w <= Math.min(wave, 4); w++) s = s.concat(UNLOCK[w]); return s; };
 
 /* =====================================================================
@@ -118,6 +125,9 @@ const sfx = {
   over: () => { tone(300, .5, 'sawtooth', .12, 150); tone(200, .7, 'sawtooth', .12, 60, .4); },
   dodge: () => tone(900, .12, 'sine', .1, 1300),
   unknown: () => tone(260, .08, 'sine', .05),
+  bolt: () => { tone(1200, .12, 'square', .06, 300); },
+  novaReady: () => { tone(523, .15, 'triangle', .1); tone(659, .15, 'triangle', .1, null, .12); tone(784, .3, 'triangle', .12, null, .24); },
+  nova: () => { tone(60, 1.1, 'sawtooth', .2, 30); tone(880, .8, 'triangle', .12, 110); tone(1320, .5, 'sine', .08, 220, .1); },
   alarm: () => { tone(880, .14, 'square', .07); tone(660, .14, 'square', .07, null, .17); tone(880, .14, 'square', .07, null, .34); },
 };
 
@@ -263,7 +273,7 @@ const recognize = raw => {
    ===================================================================== */
 const start = () => {
   score = 0; lives = 5; combo = 0; wave = 0; mons = []; dying = []; parts = []; beams = []; floats = []; chains = [];
-  dodgeStats = { dodged: 0, hit: 0, reactions: [] };
+  dodgeStats = { dodged: 0, hit: 0, reactions: [] }; nova = 0; novaFx = 0; boltCool = 0; moveStats = { bolts: 0, novas: 0, wand_shields: 0 };
   attack = null; attackT = 8; hazardQueue = []; lastHit = prevHit = null; lastCast = null; st = 'play'; nextWave();
   music.currentTime = 0; musicPlay();   // started by Space/click, so the browser allows sound
 };
@@ -330,7 +340,7 @@ const cast = (g, conf, src, lat) => {
   }
   const m = matches[0]; target = m; facing = m.x < h.x ? -1 : 1;
   const tip = wandTip(), col = TYPES[m.type].c;
-  m.seq.shift(); m.flash = .18; m.kb = 220; combo++;
+  m.seq.shift(); m.flash = .18; m.kb = 220; combo++; chargeNova();
   const pts = 10 * mult(); score += pts; lastCast.res = 'hit';
   beams.push({ x1: tip.x, y1: tip.y, m, life: .3, c: col }); burst(tip.x, tip.y, col, 8);
   floater(m.x, m.y - m.r * 2.1, '+' + pts, '#e8dcc8');
@@ -343,6 +353,53 @@ const cast = (g, conf, src, lat) => {
     dying.push({ ...m, life: 1, spin: 0, vy: -60 }); mons.splice(mons.indexOf(m), 1); sfx.kill();
   } else sfx.cast();
   if (combo > 0 && combo % 4 === 0) floater(h.x, h.y - 160, combo + ' combo! x' + mult(), '#ff4d5a');
+};
+
+/* Nova: every successful cast adds a charge. Full = raise both arms (webcam), shake the wand, or N. */
+const chargeNova = () => {
+  if (nova >= NOVA_NEED) return;
+  nova++;
+  if (nova === NOVA_NEED) { sfx.novaReady(); floater(HERO.x, HERO.y - 190, 'NOVA READY!', '#9fe6ff'); }
+};
+const fireNova = () => {
+  if (st !== 'play') return;
+  const h = heroPos();
+  if (nova < NOVA_NEED) { floater(h.x, h.y - 150, 'Nova ' + nova + '/' + NOVA_NEED, '#7fb6c9'); return; }
+  if (!mons.length) { floater(h.x, h.y - 150, 'No targets: save it!', '#7fb6c9'); return; }   // don't waste it
+  nova = 0; novaFx = 1; flash = 1; shake = 24; sfx.nova(); moveStats.novas++;
+  let pts = 0;
+  for (const m of mons.slice()) {
+    if (m.boss) {   // the boss survives but loses up to 2 glyphs
+      m.seq.splice(0, Math.min(2, m.seq.length - 1)); m.flash = .4; m.kb = 420;
+      burst(m.x, m.y, '#9fe6ff', 40);
+    } else {
+      const k = 25 * mult(); pts += k;
+      burst(m.x, m.y, '#9fe6ff', 26); burst(m.x, m.y, TYPES[m.type].c, 14);
+      dying.push({ ...m, life: 1, spin: 0, vy: -90 }); mons.splice(mons.indexOf(m), 1);
+    }
+  }
+  score += pts;
+  attack = null; hazardQueue = []; attackT = nextAttackGap();
+  floater(h.x, h.y - 170, 'NOVA!' + (pts ? ' +' + pts : ''), '#9fe6ff');
+};
+/* Bolt: thrust the wand (or B) to knock the nearest monster back. It doesn't break glyphs,
+   so the drawn shapes still do the killing; it buys you time. */
+const fireBolt = () => {
+  if (st !== 'play' || t < boltCool) return;
+  boltCool = t + BOLT_COOLDOWN;
+  const h = heroPos();
+  const m = mons.filter(q => q.spawnA > .5).sort((a, b) => dist(a, h) - dist(b, h))[0];
+  sfx.bolt(); moveStats.bolts++;
+  if (!m) { burst(wandTip().x, wandTip().y, '#9fd8ff', 8); return; }
+  target = m; facing = m.x < h.x ? -1 : 1; castT = .2;
+  m.kb = Math.max(m.kb, 380); m.flash = .15; score += 2;
+  const tip = wandTip();
+  beams.push({ x1: tip.x, y1: tip.y, m, life: .22, c: '#9fd8ff' }); burst(m.x, m.y, '#9fd8ff', 10);
+};
+const wandMove = (kind, on) => {
+  if (kind === 'thrust') fireBolt();
+  else if (kind === 'shake') fireNova();
+  else if (kind === 'shield') { wandShield = !!on; if (on) moveStats.wand_shields++; }
 };
 
 /* =====================================================================
@@ -359,6 +416,7 @@ const makeHazard = (kind, dur) => {
   if (kind === 'spit') { a.m = pick(shooters()); a.need = pick(Object.keys(DODGES)); }
   else if (kind === 'meteor') { a.side = pick([-1, 1]); a.need = a.side > 0 ? 'left' : 'right'; }   // lands right of you: go left
   else if (kind === 'scythe') { a.from = pick([-1, 1]); a.need = 'duck'; }
+  else if (kind === 'shockwave') { a.from = pick([-1, 1]); a.need = 'jump'; }
   else { a.need = 'shield'; a.dur = dur + 1.2; }   // ember rain lasts longer and you hold the shield through it
   sfx.alarm();
   return a;
@@ -382,7 +440,8 @@ const finishHazard = ok => {
 };
 const update = dt => {
   t += dt; shake = Math.max(0, shake - dt * 30); flash = Math.max(0, flash - dt * 2); banner = Math.max(0, banner - dt); castT = Math.max(0, castT - dt);
-  const p = pose(), tx = p === 'left' ? -45 : p === 'right' ? 45 : 0, ty = p === 'duck' ? 22 : 0;
+  novaFx = Math.max(0, novaFx - dt * 1.4);
+  const p = pose(), tx = p === 'left' ? -LEAN_DX : p === 'right' ? LEAN_DX : 0, ty = p === 'duck' ? 22 : p === 'jump' ? -55 : 0;
   heroDX += (tx - heroDX) * Math.min(1, dt * 12); heroDY += (ty - heroDY) * Math.min(1, dt * 12);
   parts.forEach(q => { q.x += q.vx * dt; q.y += q.vy * dt; q.vy += 220 * dt; q.life -= dt; }); parts = parts.filter(q => q.life > 0);
   floats.forEach(f => { f.y -= 34 * dt; f.life -= dt; }); floats = floats.filter(f => f.life > 0);
@@ -431,7 +490,9 @@ const update = dt => {
       a.out = inPose ? 0 : a.out + dt;
       if (a.out > .35) { finishHazard(false); return; }
     }
-    if (a.tt >= a.dur) finishHazard(inPose);
+    // shockwave: a jump any time in the last part counts (you can't stay in the air)
+    if (a.kind === 'shockwave' && inPose && a.tt > a.dur * .55) a.jumped = true;
+    if (a.tt >= a.dur) finishHazard(inPose || !!a.jumped);
   } else if (wave >= 2 && mons.length && banner === 0) {
     attackT -= dt;
     if (attackT <= 0) {
@@ -618,7 +679,13 @@ const poseIcon = (need, x, y, sz, c) => {
   ctx.save(); ctx.strokeStyle = c; ctx.fillStyle = c; ctx.lineWidth = 3.5; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
   const lean = need === 'left' ? -.35 : need === 'right' ? .35 : 0, k = sz / 40;
   ctx.translate(x, y); ctx.scale(k, k);
-  if (need === 'duck') {
+  if (need === 'jump') {
+    ctx.beginPath(); ctx.arc(0, -22, 6, 0, 7); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(0, -16); ctx.lineTo(0, 2); ctx.moveTo(0, 2); ctx.lineTo(-8, 10); ctx.lineTo(-4, 16); ctx.moveTo(0, 2); ctx.lineTo(8, 10); ctx.lineTo(4, 16);
+    ctx.moveTo(0, -11); ctx.lineTo(-11, -20); ctx.moveTo(0, -11); ctx.lineTo(11, -20); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(24, 14); ctx.lineTo(24, -12); ctx.moveTo(18, -4); ctx.lineTo(24, -13); ctx.lineTo(30, -4); ctx.stroke();
+    ctx.globalAlpha = .5; ctx.beginPath(); ctx.moveTo(-16, 24); ctx.lineTo(16, 24); ctx.stroke();
+  } else if (need === 'duck') {
     ctx.beginPath(); ctx.arc(0, -2, 6, 0, 7); ctx.fill();
     ctx.beginPath(); ctx.moveTo(0, 4); ctx.lineTo(0, 16); ctx.moveTo(0, 16); ctx.lineTo(-9, 12); ctx.lineTo(-10, 22); ctx.moveTo(0, 16); ctx.lineTo(9, 12); ctx.lineTo(10, 22); ctx.moveTo(0, 8); ctx.lineTo(-10, 12); ctx.moveTo(0, 8); ctx.lineTo(10, 12); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(22, -14); ctx.lineTo(22, 8); ctx.moveTo(16, 2); ctx.lineTo(22, 9); ctx.lineTo(28, 2); ctx.stroke();
@@ -651,6 +718,7 @@ const drawAttack = () => {
   if (a.kind === 'spit') drawSpit(a, p, h);
   else if (a.kind === 'meteor') drawMeteor(a, p);
   else if (a.kind === 'scythe') drawScythe(a, p);
+  else if (a.kind === 'shockwave') drawShockwave(a, p);
   else drawEmbers(a, p, h, ok);
 
   // 3. the warning card: what is coming, what to do, how, and a countdown
@@ -672,6 +740,10 @@ const drawAttack = () => {
   if (a.need === 'left' || a.need === 'right') {
     const d = a.need === 'left' ? -1 : 1, x0 = hx + d * 60 + d * bob;
     ctx.beginPath(); ctx.moveTo(x0, hy); ctx.lineTo(x0 + d * 40, hy); ctx.moveTo(x0 + d * 28, hy - 12); ctx.lineTo(x0 + d * 42, hy); ctx.lineTo(x0 + d * 28, hy + 12); ctx.stroke();
+  } else if (a.need === 'jump') {
+    const y0 = HERO.y - 20 - bob;
+    ctx.beginPath(); ctx.moveTo(hx + 70, y0); ctx.lineTo(hx + 70, y0 - 40); ctx.moveTo(hx + 58, y0 - 28); ctx.lineTo(hx + 70, y0 - 42); ctx.lineTo(hx + 82, y0 - 28);
+    ctx.moveTo(hx - 70, y0); ctx.lineTo(hx - 70, y0 - 40); ctx.moveTo(hx - 82, y0 - 28); ctx.lineTo(hx - 70, y0 - 42); ctx.lineTo(hx - 58, y0 - 28); ctx.stroke();
   } else if (a.need === 'duck') {
     const y0 = HERO.y - 170 + bob;
     ctx.beginPath(); ctx.moveTo(hx, y0); ctx.lineTo(hx, y0 + 34); ctx.moveTo(hx - 12, y0 + 22); ctx.lineTo(hx, y0 + 36); ctx.lineTo(hx + 12, y0 + 22); ctx.stroke();
@@ -731,6 +803,25 @@ const drawScythe = (a, p) => {
   }
 };
 
+// Shockwave: the ground glows along its path, then a crest of energy rolls in at your feet.
+const drawShockwave = (a, p) => {
+  const y = HERO.y + 6;
+  ctx.save();
+  ctx.globalAlpha = .25 + .2 * Math.sin(t * 14); ctx.fillStyle = '#ff3a4a'; ctx.fillRect(0, y - 6, W, 14);
+  ctx.restore();
+  if (p > .3) {
+    const q = (p - .3) / .7, start = a.from < 0 ? -60 : W + 60, x = start + (HERO.x - start) * q;
+    ctx.save();
+    for (let i = 0; i < 4; i++) {   // a few trailing ripples
+      const xi = x - a.from * i * 26, hgt = 46 - i * 10;
+      ctx.globalAlpha = .9 - i * .2; ctx.strokeStyle = i ? '#ff7a3a' : '#ffd36a'; ctx.lineWidth = 6 - i;
+      ctx.beginPath(); ctx.ellipse(xi, y, 16, hgt, 0, Math.PI, 0); ctx.stroke();
+    }
+    ctx.restore();
+    glow('#ff7a2a', x, y - 20, 50, .9);
+  }
+};
+
 // Ember rain: sparks start falling, then pour down on you. A raised shield shows a dome they bounce off.
 const drawEmbers = (a, p, h, ok) => {
   const n = Math.floor(10 + 50 * Math.min(1, p * 1.6));
@@ -772,6 +863,14 @@ const drawHUD = () => {
   txt('Best ' + best, 24, 66, 13, '#9b8a8a', 'left');
   txt('Wave ' + wave, W / 2, 40, 26, '#c1121f', 'center', true);
   if (combo >= 2) txt('Combo ' + combo + '  x' + mult(), W / 2, 64, 15, combo >= 4 ? '#ffd23a' : '#e8dcc8', 'center');
+  // Nova meter: one pip per successful cast
+  const ready = nova >= NOVA_NEED, pulse = .75 + .25 * Math.sin(t * 8);
+  txt('NOVA', 24, 90, 13, ready ? '#9fe6ff' : '#7fb6c9', 'left', true);
+  for (let i = 0; i < NOVA_NEED; i++) {
+    const on = i < nova; ctx.fillStyle = on ? (ready ? 'rgba(159,230,255,' + pulse + ')' : '#5fa8c8') : 'rgba(127,182,201,.18)';
+    ctx.beginPath(); ctx.roundRect(66 + i * 15, 80, 11, 12, 3); ctx.fill();
+  }
+  if (ready) { glow('#9fe6ff', 66 + NOVA_NEED * 7.5, 86, 70, .35 * pulse); txt('Raise both arms / shake the wand / N', 24, 110, 12, '#9fe6ff', 'left'); }
   for (let i = 0; i < 5; i++) heart(W - 26 - i * 28, 28, i < lives);
   const on = netState === 'connected';
   ctx.fillStyle = on ? '#8fe9a8' : netState === 'keyboard' ? '#6a5a60' : '#ffb347'; ctx.beginPath(); ctx.arc(W - 150, 58, 4, 0, 7); ctx.fill();
@@ -789,7 +888,7 @@ const drawHUD = () => {
     glyph(g, x, 546, 22, ok ? '#e8dcc8' : 'rgba(232,220,200,.18)', 2.5);
     txt((i + 1) + ' ' + SHAPE_LABEL[g], x, 580, 11, ok ? '#bba9a9' : '#4a3a40', 'center');
   });
-  txt('A/D lean  S duck  F shield  T practice  C camera  M ' + (muted ? 'unmute' : 'mute'), W - 22, 508, 11, '#7a6a6a', 'right');
+  txt('A/D lean  W jump  S duck  F shield  B bolt  N nova  T practice  C camera  M ' + (muted ? 'unmute' : 'mute'), W - 22, 508, 11, '#7a6a6a', 'right');
 };
 
 const drawScene = () => {
@@ -815,16 +914,27 @@ const draw = () => {
   parts.forEach(p => { ctx.globalAlpha = Math.max(0, p.life); ctx.fillStyle = p.c; ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, 7); ctx.fill(); }); ctx.globalAlpha = 1;
   fades.forEach(f => drawTrail(f.pts, f.life * 2, '#ff5a1f'));
   if (drawing) drawTrail(trail, 1, '#ff3a4a');
+  if (novaFx > 0) {   // Nova: two rings of light racing out from the warlock
+    const h = heroPos(), q = 1 - novaFx;
+    ctx.save();
+    [0, .18].forEach(lag => {
+      const r = Math.max(0, q - lag) * 900;
+      ctx.globalAlpha = Math.max(0, novaFx - lag) * .9; ctx.strokeStyle = lag ? '#ffffff' : '#9fe6ff'; ctx.lineWidth = 18 * novaFx + 2;
+      ctx.beginPath(); ctx.arc(h.x, h.y - 60, r, 0, 7); ctx.stroke();
+    });
+    ctx.restore();
+    glow('#9fe6ff', h.x, h.y - 60, 120 * novaFx + 20, novaFx);
+  }
   if (attack) drawAttack();
   floats.forEach(f => { ctx.globalAlpha = Math.min(1, f.life * 1.5); txt(f.text, f.x, f.y, f.text === '?' ? 34 : 18, f.c, 'center', true); }); ctx.globalAlpha = 1;
   ctx.restore();
 
-  if (flash > 0) { ctx.fillStyle = 'rgba(200,0,20,' + flash * .35 + ')'; ctx.fillRect(0, 0, W, H); }
+  if (flash > 0) { ctx.fillStyle = novaFx > 0 ? 'rgba(170,235,255,' + flash * .4 + ')' : 'rgba(200,0,20,' + flash * .35 + ')'; ctx.fillRect(0, 0, W, H); }
   drawHUD();
 
   if (banner > 0 && st === 'play') {
     const a = Math.min(1, banner * 2, (2.8 - banner) * 3);
-    const news = { 2: 'New: monsters spit and meteors fall. Watch for the red DODGE warning!', 3: 'New: scythes sweep at head height. Duck under them!', 4: 'New: ember rain (hold your shield up) and double attacks' }[wave];
+    const news = { 1: 'Thrust the wand (no button) to fire a bolt. 8 hits charge your NOVA!', 2: 'New: monsters spit and meteors fall. Watch for the red DODGE warning!', 3: 'New: scythes (duck!) and shockwaves (jump!)', 4: 'New: ember rain (hold your shield up) and double attacks' }[wave];
     ctx.globalAlpha = a; ctx.fillStyle = 'rgba(5,2,6,.7)'; ctx.fillRect(0, 210, W, (bannerB.length ? 140 : 90) + (news ? 34 : 0));
     if (news) txt(news, W / 2, 362, 16, '#ff8a96', 'center');
     txt(bannerA, W / 2, 268, 48, wave % 5 === 0 ? '#b06bff' : '#e8dcc8', 'center', true);
@@ -878,7 +988,7 @@ const endStroke = () => {
 cv.addEventListener('pointerup', endStroke);
 cv.addEventListener('pointercancel', () => { drawing = false; trail = []; });
 
-const KEYPOSE = { a: 'left', d: 'right', s: 'duck', f: 'shield', arrowleft: 'left', arrowright: 'right', arrowdown: 'duck' };
+const KEYPOSE = { a: 'left', d: 'right', s: 'duck', f: 'shield', w: 'jump', arrowleft: 'left', arrowright: 'right', arrowdown: 'duck', arrowup: 'jump' };
 addEventListener('keydown', e => {
   const k = e.key.toLowerCase();
   if (KEYPOSE[k]) { held[KEYPOSE[k]] = true; e.preventDefault(); }
@@ -888,11 +998,13 @@ addEventListener('keydown', e => {
   if (k === 'm') { muted = !muted; music.muted = muted; return; }
   if (k === 'g') { graded = !graded; return; }
   if (k === 't') { practiceDodge(); return; }
+  if (k === 'b') { fireBolt(); return; }
+  if (k === 'n') { fireNova(); return; }
   const n = parseInt(k, 10);
   if (n >= 1 && n <= 8) cast(SHAPES[n - 1], 1, 'key');
 });
 addEventListener('keyup', e => { const k = e.key.toLowerCase(); if (KEYPOSE[k]) held[KEYPOSE[k]] = false; });
-addEventListener('blur', () => { held = { left: false, right: false, duck: false, shield: false }; });
+addEventListener('blur', () => { held = { left: false, right: false, duck: false, shield: false, jump: false }; });
 
 /* =====================================================================
    Hardware hooks
@@ -901,16 +1013,20 @@ window.castGesture = name => cast(String(name), 1, 'api');
 // Used by js/mqtt.js (the wand / laptop classifier) and the webcam pose code.
 window.spellcaster = {
   cast: (g, conf, src, lat) => cast(String(g), Number(conf), String(src || 'wand'), Number.isFinite(lat) ? lat : null),
-  pose: p => { apiPose = ['left', 'right', 'duck', 'shield'].includes(p) ? p : null; },
+  pose: p => { apiPose = ['left', 'right', 'duck', 'shield', 'jump'].includes(p) ? p : null; },
+  nova: () => fireNova(),            // webcam: both arms up
+  wandMove: (kind, on) => wandMove(kind, on),   // js/wandmoves.js: 'thrust', 'shake', 'shield'
   status: s => { netState = String(s); },
   practiceDodge: what => practiceDodge(what),
   recognize: pts => recognize(pts.map(p => Array.isArray(p) ? { x: p[0], y: p[1] } : p)),
   shapes: SHAPES,
   music,
+  step: (n = 1, dt = 1 / 60) => { for (let i = 0; i < n; i++) update(dt); draw(); },   // for tests when the page isn't animating
+  state: () => ({ st, wave, lives, score, nova, novaNeed: NOVA_NEED, pose: pose(), attack: attack && attack.kind, mons: mons.map(m => m.seq.slice()) }),   // for tests
   // for the write-up: dodges, hits and reaction times (seconds) this game
   stats: () => {
     const r = dodgeStats.reactions.slice().sort((a, b) => a - b);
-    return { ...dodgeStats, success_rate: (dodgeStats.dodged + dodgeStats.hit) ? dodgeStats.dodged / (dodgeStats.dodged + dodgeStats.hit) : null, median_reaction: r.length ? r[Math.floor(r.length / 2)] : null };
+    return { ...dodgeStats, ...moveStats, success_rate: (dodgeStats.dodged + dodgeStats.hit) ? dodgeStats.dodged / (dodgeStats.dodged + dodgeStats.hit) : null, median_reaction: r.length ? r[Math.floor(r.length / 2)] : null };
   },
 };
 // Optional plain WebSocket: index.html?ws=ws://HOST:PORT, messages "circle" or {"gesture":"circle"}
@@ -935,6 +1051,7 @@ requestAnimationFrame(frame);
 }
 </script>
 <script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
+<script src="js/wandmoves.js"></script>
 <script src="js/mqtt.js"></script>
 <script type="module" src="js/pose.js"></script>
 </body>

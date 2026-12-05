@@ -24,6 +24,7 @@ Open http://localhost:8765. Opening `index.html` directly also works for mouse a
 | Spit | 2 | dashed aim line from a monster, then a glob | any of the 4 moves (the card says which) |
 | Meteor | 2 | red target on the ground on one side of you, then a falling rock | lean the **other** way |
 | Scythe | 3 | red band at head height, then a spinning blade sweeps through | duck |
+| Shockwave | 3 | the ground glows red, then a crest of energy rolls in | jump (any time in the last ~45%) |
 | Ember rain | 4 | sparks start falling, then pour down | shield, and **keep it up** until it stops (a slip under 0.35 s is forgiven) |
 
 From wave 4 (more often on boss waves), sometimes two hazards come back to back, 0.7 s apart.
@@ -35,6 +36,28 @@ From wave 4 (more often on boss waves), sometimes two hazards come back to back,
 | 2 | vee |
 | 3 | caret, circle |
 | 4 | zigzag |
+
+## Physical moves
+
+The drawn shapes are the big spells; these keep your body moving in between.
+
+| Move | Wand (button NOT held) | Webcam | Key | Does |
+|---|---|---|---|---|
+| **Bolt** | thrust / stab forward | | B | knocks the nearest monster back (+2). Doesn't break glyphs, so it buys time. 0.8 s cooldown |
+| **Shield** | point the wand straight up | raise one hand | F | blocks spit and ember rain while held |
+| **Nova** | shake the wand hard | raise **both** arms | N | only when charged: destroys every monster on screen (the boss loses 2 glyphs) and cancels the current hazard |
+| **Jump** | | jump (shoulders rise 15% of your torso length) | W / Up | clears shockwaves |
+| **Lean** | | lean left / right | A / D | the warlock slides 110 px |
+
+**The Nova is earned:** every successful cast adds one pip to the NOVA meter (top left). After 8 it glows and says how to unleash it. Firing it with no monsters on screen keeps the charge.
+
+**How the wand moves are detected** (`js/wandmoves.js`, no machine learning, just physics on the `wand/imu` stream the wand always sends):
+- **thrust:** acceleration jumps more than 1.6 g above this sensor's own gravity reading (ours reads 1.10 g at rest, so the code learns it instead of assuming 1 g) with under 220 deg/s of rotation. A swing rotates a lot; a stab doesn't.
+- **shake:** the strongest rotation axis flips direction 4 times within 0.9 s at over 200 deg/s.
+- **point up:** the smoothed gravity direction tilts more than 55 deg from where the wand rests, for at least 0.25 s. Lowering it below 40 deg drops the shield.
+- While the button is held, none of these fire: that motion is a shape for the model.
+
+The numbers are at the top of `js/wandmoves.js`. `wandMoves.debug = true` in the console prints each detection. `spellcaster.stats()` now also counts bolts, novas and wand shields.
 
 ## Music
 
@@ -65,7 +88,8 @@ The numbers live at the top of `js/pose.js` (`LEAN`, `DUCK`, `HOLD`) if dodges f
 |---|---|
 | Mouse / finger drag | draw a glyph |
 | 1 to 8 | cast a glyph directly |
-| A / D / S / F | lean left, lean right, duck, shield |
+| A / D / S / F / W | lean left, lean right, duck, shield, jump |
+| B / N | bolt / Nova (same as thrusting / shaking the wand) |
 | C | webcam dodging on / recalibrate (Esc turns it off) |
 | T | practice a dodge right now |
 | Space or click | start / restart |

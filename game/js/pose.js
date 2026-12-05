@@ -11,7 +11,9 @@
  *   2. Every frame we compare your body to that:
  *        lean  = shoulder middle moved sideways more than LEAN x shoulder width
  *        duck  = shoulder middle dropped more than DUCK x torso length
- *        shield= a wrist is above your nose
+ *        shield= one wrist is above your nose
+ *        nova  = BOTH wrists above your nose (fires the Nova when it's charged)
+ *        jump  = shoulder middle rose more than JUMP x torso length
  *      Measuring in "shoulder widths" and "torso lengths" means it works for
  *      tall or short people, near or far from the camera.
  *   3. A pose only counts after HOLD frames in a row, so one glitchy frame
@@ -19,6 +21,7 @@
  */
 const LEAN = 0.5;
 const DUCK = 0.2;
+const JUMP = 0.15;
 const HOLD = 3;
 const CALIB_SECONDS = 3;
 const MIN_VIS = 0.5;
@@ -41,8 +44,8 @@ export function measure(lm) {
   const width = Math.hypot(lm[L_SH].x - lm[R_SH].x, lm[L_SH].y - lm[R_SH].y);
   // Hips are often out of frame on a laptop camera; then guess the torso from shoulder width.
   const torso = ok(L_HIP) && ok(R_HIP) ? Math.abs((lm[L_HIP].y + lm[R_HIP].y) / 2 - sy) : width * 1.6;
-  const wristUp = (ok(L_WR) && ok(NOSE) && lm[L_WR].y < lm[NOSE].y) || (ok(R_WR) && ok(NOSE) && lm[R_WR].y < lm[NOSE].y);
-  return { sx, sy, width, torso, wristUp };
+  const lUp = ok(L_WR) && ok(NOSE) && lm[L_WR].y < lm[NOSE].y, rUp = ok(R_WR) && ok(NOSE) && lm[R_WR].y < lm[NOSE].y;
+  return { sx, sy, width, torso, wristUp: lUp || rUp, bothUp: lUp && rUp };
 }
 
 export function calibrate(bodies) {
@@ -52,7 +55,9 @@ export function calibrate(bodies) {
 
 export function classify(body, base) {
   if (!body || !base) return 'neutral';
+  if (body.bothUp) return 'nova';
   if (body.wristUp) return 'shield';
+  if (base.sy - body.sy > JUMP * base.torso) return 'jump';   // y goes DOWN the image as you go up
   if (body.sy - base.sy > DUCK * base.torso) return 'duck';
   const dx = body.sx - base.sx;
   if (dx > LEAN * base.width) return 'left';
@@ -136,6 +141,8 @@ function drawDots(lm) {
     g.strokeStyle = 'rgba(143,233,168,.7)'; g.setLineDash([3, 3]);
     [base.sx - LEAN * base.width, base.sx + LEAN * base.width].forEach(x => { g.beginPath(); g.moveTo(x * overlay.width, 0); g.lineTo(x * overlay.width, overlay.height); g.stroke(); });
     g.beginPath(); g.moveTo(0, (base.sy + DUCK * base.torso) * overlay.height); g.lineTo(overlay.width, (base.sy + DUCK * base.torso) * overlay.height); g.stroke();
+    g.strokeStyle = 'rgba(159,230,255,.7)';   // jump line: get your shoulders above this
+    g.beginPath(); g.moveTo(0, (base.sy - JUMP * base.torso) * overlay.height); g.lineTo(overlay.width, (base.sy - JUMP * base.torso) * overlay.height); g.stroke();
     g.setLineDash([]);
   }
 }
@@ -160,7 +167,11 @@ function loop() {
       say('<b>Stand still, facing the camera</b><br>Calibrating... ' + left.toFixed(1) + ' s' + (body ? '' : '<br>(can\'t see your shoulders)'));
     } else {
       const p = smooth(classify(body, base));
-      if (p !== lastPose) { lastPose = p; game() && game().pose(p === 'neutral' ? null : p); }
+      if (p !== lastPose) {
+        lastPose = p;
+        if (p === 'nova') { game() && game().nova(); game() && game().pose(null); }   // both arms up: fire once
+        else game() && game().pose(p === 'neutral' ? null : p);
+      }
       say('Pose: <b style="color:' + (p === 'neutral' ? '#e8dcc8' : '#8fe9a8') + '">' + p + '</b>' + (body ? '' : ' (no body)') +
         '<br><span style="color:#9b8a8a">' + fps.toFixed(0) + ' fps, model ' + inferMs.toFixed(0) + ' ms. C = recalibrate</span>');
     }
@@ -175,4 +186,4 @@ addEventListener('keydown', e => {
 addEventListener('keydown', e => { if (e.key === 'Escape' && panel) stopCamera(); });
 
 // For tests in the browser console
-window.spellcasterPose = { measure, calibrate, classify, makeSmoother, start: startCamera, stop: stopCamera, settings: { LEAN, DUCK, HOLD } };
+window.spellcasterPose = { measure, calibrate, classify, makeSmoother, start: startCamera, stop: stopCamera, settings: { LEAN, DUCK, JUMP, HOLD } };
