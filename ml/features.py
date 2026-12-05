@@ -54,6 +54,10 @@ def load_cast(path):
         for row in csv.DictReader(f):
             rows.append([float(row["t_ms"])] + [float(row[c]) for c in config.CHANNELS])
     data = np.array(rows)
+    # A Wi-Fi retry can deliver the same readings twice: keep each time stamp once, in order.
+    _, keep = np.unique(data[:, 0], return_index=True)
+    data = data[np.sort(keep)]
+    data = data[np.argsort(data[:, 0], kind="stable")]
     t = data[:, 0]
     samples = data[:, 1:]
     duration = (t[-1] - t[0]) / 1000.0 if len(t) > 1 else 0.0

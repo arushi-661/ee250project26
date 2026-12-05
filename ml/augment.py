@@ -64,8 +64,30 @@ def augment_cast(samples, duration, rng):
     return s, duration * factor
 
 
-def augment_many(samples, duration, n_copies, rng):
-    return [augment_cast(samples, duration, rng) for _ in range(n_copies)]
+def reverse_cast(samples, duration):
+    """The same gesture drawn the other way (right-to-left instead of left-to-right).
+
+    Drawing a shape backwards is the same motion played in reverse:
+      - gyro (rotation speed) flips sign: turning left becomes turning right
+      - accel does NOT flip: it is the change of velocity, and reversing time
+        twice cancels out (gravity stays pointing down, too)
+    So: reverse the order of the readings and negate the gyro.
+    """
+    s = np.asarray(samples, dtype=float)[::-1].copy()
+    s[:, 3:] *= -1
+    return s, duration
+
+
+def augment_many(samples, duration, n_copies, rng, reverse=False):
+    """n_copies augmented copies. With reverse=True, also add the backwards
+    version of the cast, and half the copies are made from it."""
+    if not reverse:
+        return [augment_cast(samples, duration, rng) for _ in range(n_copies)]
+    back = reverse_cast(samples, duration)
+    out = [back]
+    for i in range(n_copies):
+        out.append(augment_cast(*(back if i % 2 else (samples, duration)), rng))
+    return out
 
 
 if __name__ == "__main__":

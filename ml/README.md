@@ -157,6 +157,23 @@ The Python side expects exactly this. `tools/fake_wand.py` is a working referenc
 
 The wand sends the same thing with `"src": "wand"` plus `"infer_us"`, the time the ESP32 took to classify in microseconds.
 
+## Results on the real wand (Dec 4, 2026)
+
+176 casts from one person (20 of each shape and junk; 4 bad recordings set aside in `data/rejected/`, see its README). Trained with `python train_rf.py --augment 5 --reverse`.
+
+| | Accuracy |
+|---|---|
+| Random 5-fold, no augmentation | 92.6% |
+| Random 5-fold, `--augment 5` | 92.6% (but 91.0% correct at the safety cutoff vs 84.0% without) |
+| Held-out spells played **backwards**, without `--reverse` | 39.1% |
+| Held-out spells played backwards, with `--reverse` | 95.5% |
+| Random 5-fold, `--augment 5 --reverse` (the model on the wand) | 90.9% |
+| At the chosen cutoff (0.55) | 89.7% correct, 1.3% wrong spell, 15% of junk moves cast something |
+
+- **The slash-read-as-V problem is gone.** The old geometric classifier only used 2 gyro axes, which didn't match how the IMU is mounted. The forest uses all 6 axes and learned the mounting from the data.
+- **Backwards casts (`--reverse`).** The lines were only recorded in one direction, but the game accepts both. Drawing backwards is the same motion played in reverse: reverse the readings and flip the sign of the gyro, but **not** the accel (acceleration is a second derivative, so reversing time twice cancels; gravity also stays down). Without this, backwards spells were 39% right; with it, 95.5%, costing under 2 points on forward casts. This is tested on simulated backwards casts; a few real backwards recordings would confirm it.
+- **Junk is the weak spot** (only 20 recordings). More junk and a second person's recordings would help most, and a second person gives the leave-one-person-out number.
+
 ## Files
 
 | File | What it does |

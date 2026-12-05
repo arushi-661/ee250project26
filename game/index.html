@@ -310,7 +310,9 @@ const cast = (g, conf, src, lat) => {
   if (conf == null) conf = 1;
   lastCast = { g: g || '?', conf, src: src || 'mouse', lat: lat != null ? Math.round(lat) : null, res: '' };
   const h = heroPos();
-  if (!g || !SHAPES.includes(g) || conf < .6) {   // not recognised: show "?", no penalty
+  // The wand and classify_live.py already applied their model's own trained cutoff, so only mouse strokes use 0.6 here.
+  const minConf = (src === 'wand' || src === 'laptop') ? 0 : .6;
+  if (!g || !SHAPES.includes(g) || conf < minConf) {   // not recognised: show "?", no penalty
     lastCast.res = 'unknown'; floater(h.x, h.y - 130, '?', '#9b8a8a'); sfx.unknown(); return;
   }
   const matches = mons.filter(m => m.seq[0] === g && m.spawnA > .5).sort((a, b) => dist(a, h) - dist(b, h));

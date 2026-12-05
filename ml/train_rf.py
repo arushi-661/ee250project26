@@ -30,7 +30,7 @@ from sklearn.metrics import accuracy_score, confusion_matrix
 from sklearn.model_selection import LeaveOneGroupOut, StratifiedKFold
 
 import config
-from augment import augment_many
+from augment import augment_many, reverse_cast
 from features import cast_features, feature_names, load_cast
 
 THRESHOLDS = np.round(np.arange(0.30, 0.95, 0.05), 2)
@@ -54,7 +54,7 @@ def load_dataset(data_dir):
     return casts, np.array(X), np.array(y), np.array(people)
 
 
-def out_of_fold_probs(casts, X, y, splits, n_aug, classes, seed=0):
+def out_of_fold_probs(casts, X, y, splits, n_aug, classes, seed=0, reverse=False, back_probs=None):
     """Every cast gets predicted by a model that never saw it (or any
     augmented copy of it). Returns probabilities, one row per cast,
     columns in the order of `classes`."""
@@ -62,15 +62,19 @@ def out_of_fold_probs(casts, X, y, splits, n_aug, classes, seed=0):
     probs = np.zeros((len(y), len(classes)))
     for train_idx, test_idx in splits:
         X_train, y_train = [X[train_idx]], [y[train_idx]]
-        if n_aug > 0:   # augment training casts only
+        if n_aug > 0 or reverse:   # augment training casts only
             for i in train_idx:
-                for s, d in augment_many(*casts[i], n_aug, rng):
+                for s, d in augment_many(*casts[i], n_aug, rng, reverse=reverse):
                     X_train.append([cast_features(s, d)])
                     y_train.append([y[i]])
         model = new_model().fit(np.vstack(X_train), np.concatenate(y_train))
         p = model.predict_proba(X[test_idx])
         for j, c in enumerate(model.classes_):   # a fold may be missing a class
             probs[test_idx, list(classes).index(c)] = p[:, j]
+        if back_probs is not None:   # also test on the held-out casts played backwards
+            pb = model.predict_proba(np.array([cast_features(*reverse_cast(*casts[i])) for i in test_idx]))
+            for j, c in enumerate(model.classes_):
+                back_probs[test_idx, list(classes).index(c)] = pb[:, j]
     return probs
 
 
@@ -113,10 +117,12 @@ def threshold_table(y, probs, classes):
 
 
 def pick_threshold(rows):
-    # A wrong spell or an accidental cast feels worse to the player than
-    # a missed one, so they cost more in this score.
+    # A wrong spell feels worse to the player than a missed one (a miss just
+    # shows "?" and you cast again), so it costs double. An accidental cast
+    # costs single: "junk_cast" is a share of the junk recordings, and real
+    # accidental button presses are much rarer than real spells in a game.
     allowed = [r for r in rows if r["threshold"] >= config.MIN_THRESHOLD]
-    return max(allowed, key=lambda r: r["correct"] - 2 * r["wrong_spell"] - 2 * r["junk_cast"])
+    return max(allowed, key=lambda r: r["correct"] - 2 * r["wrong_spell"] - r["junk_cast"])
 
 
 def print_confusion(y, pred, title):
@@ -135,6 +141,8 @@ def main():
     ap.add_argument("--data", default=str(config.RAW_DIR))
     ap.add_argument("--augment", type=int, default=0, metavar="N",
                     help="add N augmented copies of every training cast (try 5)")
+    ap.add_argument("--reverse", action="store_true",
+                    help="also train on every cast played backwards (for shapes recorded in one direction only)")
     args = ap.parse_args()
 
     casts, X, y, people = load_dataset(args.data)
@@ -144,7 +152,9 @@ def main():
     print_counts(y, people)
     if args.augment:
         print(f"augmentation: {args.augment} extra copies of every training cast\n")
-    results = {"n_casts": len(X), "people": sorted(set(people)), "augment": args.augment}
+    if args.reverse:
+        print("reverse: also training on every cast played backwards\n")
+    results = {"n_casts": len(X), "people": sorted(set(people)), "augment": args.augment, "reverse": args.reverse}
     classes = np.array(sorted(set(y)))
 
     # ---- 1. random 5-fold ----
@@ -152,17 +162,23 @@ def main():
     if folds < 2:
         raise SystemExit("need at least 2 casts of every gesture")
     cv = StratifiedKFold(n_splits=folds, shuffle=True, random_state=0)
-    probs = out_of_fold_probs(casts, X, y, cv.split(X, y), args.augment, classes)
+    back = np.zeros((len(y), len(classes)))
+    probs = out_of_fold_probs(casts, X, y, cv.split(X, y), args.augment, classes,
+                              reverse=args.reverse, back_probs=back)
     pred = classes[probs.argmax(axis=1)]
     acc = accuracy_score(y, pred)
     print(f"1) random {folds}-fold accuracy: {acc:.1%}")
     results["random_cv_accuracy"] = acc
+    spells = y != config.JUNK
+    back_acc = accuracy_score(y[spells], classes[back.argmax(axis=1)][spells])
+    print(f"   same held-out spells drawn BACKWARDS (simulated): {back_acc:.1%}")
+    results["backwards_accuracy"] = back_acc
     eval_probs, eval_name = probs, "random split"
 
     # ---- 2. leave-one-person-out ----
     if len(set(people)) >= 2:
         lopo = out_of_fold_probs(casts, X, y, LeaveOneGroupOut().split(X, y, people),
-                                 args.augment, classes)
+                                 args.augment, classes, reverse=args.reverse)
         lopo_pred = classes[lopo.argmax(axis=1)]
         lopo_acc = accuracy_score(y, lopo_pred)
         print(f"2) leave-one-person-out accuracy: {lopo_acc:.1%}   <- the honest number")
@@ -195,10 +211,10 @@ def main():
 
     # ---- final model on all data ----
     X_all, y_all = list(X), list(y)
-    if args.augment:
+    if args.augment or args.reverse:
         rng = np.random.default_rng(1)
         for (s0, d0), label in zip(casts, y):
-            for s, d in augment_many(s0, d0, args.augment, rng):
+            for s, d in augment_many(s0, d0, args.augment, rng, reverse=args.reverse):
                 X_all.append(cast_features(s, d))
                 y_all.append(label)
     model = new_model().fit(np.array(X_all), np.array(y_all))
@@ -208,10 +224,10 @@ def main():
 
     config.MODEL_DIR.mkdir(exist_ok=True)
     joblib.dump({"model": model, "threshold": best["threshold"], "feature_names": names,
-                 "augment": args.augment},
+                 "augment": args.augment, "reverse": args.reverse},
                 config.MODEL_PATH)
     config.RESULTS_DIR.mkdir(exist_ok=True)
-    out = config.RESULTS_DIR / ("rf_aug_results.json" if args.augment else "rf_results.json")
+    out = config.RESULTS_DIR / ("rf" + ("_aug" if args.augment else "") + ("_rev" if args.reverse else "") + "_results.json")
     out.write_text(json.dumps(results, indent=2))
     print(f"\nsaved model -> {config.MODEL_PATH}")
     print(f"saved numbers -> {out}")

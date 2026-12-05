@@ -236,6 +236,8 @@ void loop() {
   static uint32_t nextUs = micros();
   if ((int32_t)(micros() - nextUs) < 0) return;
   nextUs += 1000000 / SAMPLE_HZ;
+  // After a Wi-Fi stall, don't fire a burst of catch-up readings 1 ms apart (that squashes a cast): skip ahead.
+  if ((int32_t)(micros() - nextUs) > 50000) nextUs = micros() + 1000000 / SAMPLE_HZ;
 
   float s[6];
   if (!mpuRead(s)) return;
