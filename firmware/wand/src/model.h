@@ -6,7 +6,7 @@
 #define MODEL_N_FEATURES 91
 #define MODEL_JUNK_INDEX 4
 static const char *MODEL_CLASSES[MODEL_N_CLASSES] = {"backslash", "caret", "circle", "horizontal", "junk", "slash", "vee", "vertical", "zigzag"};
-static const float MODEL_THRESHOLD = 0.55f;
+static const float MODEL_THRESHOLD = 0.35f;
 
 static void tree_0(const float *x, float *p) {
   if ((double)x[28] <= 0.037181220948696136) {

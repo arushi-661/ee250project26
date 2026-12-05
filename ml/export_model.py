@@ -127,9 +127,14 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", default=str(config.MODEL_PATH))
     ap.add_argument("--data", default=str(config.RAW_DIR), help="casts to check the export with")
+    ap.add_argument("--threshold", type=float,
+                    help="override the cutoff picked in training (e.g. if real play is less confident than the test casts)")
     args = ap.parse_args()
 
     bundle = joblib.load(args.model)
+    if args.threshold is not None:   # saved back so classify_live.py and tools/live_test.py use the same cutoff as the wand
+        bundle["threshold"] = args.threshold
+        joblib.dump(bundle, args.model)
     code = export(bundle, OUT)
     print(f"wrote {OUT}  ({len(code) / 1024:.0f} KB of C, threshold {bundle['threshold']})")
     data = Path(args.data)

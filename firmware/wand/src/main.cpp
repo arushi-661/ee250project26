@@ -205,9 +205,12 @@ static void classifyCast(uint64_t endT) {
 
   const char *g = MODEL_CLASSES[best];
   Serial.printf("cast: %s %.2f (%u us)\n", g, conf, us);
+  char buf[160];
+  // every decision, even rejected ones, so ml/tools/live_debug.py can show what the wand thought
+  snprintf(buf, sizeof buf, "{\"t\":%llu,\"gesture\":\"%s\",\"conf\":%.3f,\"n\":%d}", (unsigned long long)nowMs(), g, conf, castN);
+  mqtt.publish("wand/debug", buf);
   if (best == MODEL_JUNK_INDEX || conf < MODEL_THRESHOLD) { led(10, 10, 10); return; }
 
-  char buf[160];
   snprintf(buf, sizeof buf, "{\"t\":%llu,\"gesture\":\"%s\",\"conf\":%.3f,\"src\":\"wand\",\"infer_us\":%u}",
            (unsigned long long)nowMs(), g, conf, us);
   mqtt.publish("wand/spell", buf);

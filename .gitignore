@@ -19,3 +19,4 @@ ml/tools/model_cli
 
 # Wand Wi-Fi password lives here
 firmware/wand/src/wand_config.h
+data/live/

@@ -32,6 +32,7 @@ from sklearn.model_selection import LeaveOneGroupOut, StratifiedKFold
 import config
 from augment import augment_many, reverse_cast
 from features import cast_features, feature_names, load_cast
+import progress
 
 THRESHOLDS = np.round(np.arange(0.30, 0.95, 0.05), 2)
 
@@ -141,6 +142,7 @@ def main():
     ap.add_argument("--data", default=str(config.RAW_DIR))
     ap.add_argument("--augment", type=int, default=0, metavar="N",
                     help="add N augmented copies of every training cast (try 5)")
+    ap.add_argument("--note", default="", help="a few words for progress/training_log.csv, e.g. 'added partner data'")
     ap.add_argument("--reverse", action="store_true",
                     help="also train on every cast played backwards (for shapes recorded in one direction only)")
     args = ap.parse_args()
@@ -223,13 +225,17 @@ def main():
     print("most useful features:", ", ".join(names[i] for i in top))
 
     config.MODEL_DIR.mkdir(exist_ok=True)
+    trained = progress.now()
     joblib.dump({"model": model, "threshold": best["threshold"], "feature_names": names,
+                 "trained": trained, "n_casts": len(X),
                  "augment": args.augment, "reverse": args.reverse},
                 config.MODEL_PATH)
     config.RESULTS_DIR.mkdir(exist_ok=True)
     out = config.RESULTS_DIR / ("rf" + ("_aug" if args.augment else "") + ("_rev" if args.reverse else "") + "_results.json")
     out.write_text(json.dumps(results, indent=2))
+    progress.log_training(results, best, args.note)
     print(f"\nsaved model -> {config.MODEL_PATH}")
+    print(f"logged -> {progress.TRAIN_LOG}  (python progress.py shows the history)")
     print(f"saved numbers -> {out}")
 
 
