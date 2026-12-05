@@ -120,9 +120,34 @@ static void onMessage(char *topic, byte *payload, unsigned int len) {
 static void ensureConnected() {
   if (WiFi.status() != WL_CONNECTED) {
     led(20, 0, 0);
+    static bool firstTry = true;
+    if (firstTry) {   // once at boot: list the networks the wand can see, and log why a join fails
+      firstTry = false;
+      WiFi.onEvent([](WiFiEvent_t, WiFiEventInfo_t info) {
+        // 201 = network not found, 202/15/204 = wrong password, 2xx others: see esp_wifi_types.h
+        Serial.printf("\n  Wi-Fi dropped, reason %d\n", info.wifi_sta_disconnected.reason);
+      }, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
+      WiFi.mode(WIFI_STA);
+      int n = WiFi.scanNetworks();
+      Serial.printf("Wi-Fi: I can see %d networks:\n", n);
+      for (int i = 0; i < n; i++) Serial.printf("  \"%s\"  signal %d  channel %d  security %d\n", WiFi.SSID(i).c_str(), WiFi.RSSI(i), WiFi.channel(i), (int)WiFi.encryptionType(i));
+      WiFi.scanDelete();
+    }
+    // Some ESP32-S3 boards fail the Wi-Fi password exchange (reason 204) at full power; 8.5 dBm is plenty indoors.
+    WiFi.setTxPower(WIFI_POWER_8_5dBm);
     WiFi.begin(WIFI_SSID, WIFI_PASS);
-    Serial.print("Wi-Fi");
-    while (WiFi.status() != WL_CONNECTED) { delay(250); Serial.print("."); }
+    Serial.printf("Wi-Fi: joining \"%s\"", WIFI_SSID);
+    for (int i = 1; WiFi.status() != WL_CONNECTED; i++) {
+      delay(250); Serial.print(".");
+      if (i % 20 == 0) {   // every 5 s, say why it isn't connected yet
+        wl_status_t s = WiFi.status();
+        Serial.printf("\n  still not connected: %s\n",
+          s == WL_NO_SSID_AVAIL ? "can't see that network (name wrong, or it's 5 GHz only)" :
+          s == WL_CONNECT_FAILED ? "network refused it (wrong password?)" :
+          s == WL_IDLE_STATUS ? "joined the network but got no IPv4 address" :
+          "trying (disconnected)");
+      }
+    }
     Serial.printf(" ok, ip %s\n", WiFi.localIP().toString().c_str());
     configTime(0, 0, "pool.ntp.org", "time.google.com");
   }

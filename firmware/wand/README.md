@@ -33,6 +33,15 @@ Different pins on your board? Change them in `wand_config.h`.
 ~/.platformio/penv/bin/pio device monitor
 ```
 
+## Wi-Fi troubleshooting
+
+Campus Wi-Fi (eduroam, USC Secure) won't work: the ESP32 can't do username sign-in, and those networks stop devices talking to each other. Use a **phone hotspot**.
+
+- **iPhone:** Settings, Personal Hotspot, turn on **Maximize Compatibility** (the ESP32 only does 2.4 GHz). Keep that screen open while the wand connects.
+- **The Mac needs a normal IPv4 address on the hotspot.** iPhones hint "IPv6 is enough" and newer Macs accept it, ending up with only `192.0.0.2`. Fix: `networksetup -setv6linklocal Wi-Fi` (undo with `networksetup -setv6automatic Wi-Fi`). Then `ipconfig getifaddr en0` shows `172.20.10.x`: put that in `MQTT_HOST` and flash again. It can change when you reconnect, so check it each session.
+- At boot the wand prints the networks it can see and, if a join fails, a reason code. **Reason 204 with the right password** was this board's radio being too loud, so the firmware sets the Wi-Fi power to 8.5 dBm.
+- `MQTT failed (-2)` means it can't reach the laptop: wrong `MQTT_HOST`, Mosquitto not running with `mosquitto.conf`, or the laptop is on a different network.
+
 ## LED colors
 
 | Color | Meaning |
