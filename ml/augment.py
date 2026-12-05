@@ -4,7 +4,11 @@ recorded cast so the model sees more variety than we had time to record.
 
 Each copy gets a random mix of:
   - rotation   up to 15 degrees: the wand held at a slightly different angle
-  - stretch    0.8x to 1.2x: the same gesture done faster or slower
+  - stretch    0.4x to 1.25x: the same gesture done (much) faster or slower.
+               Real game casts were ~2x faster than calm recordings, so the
+               range leans fast. Physics: doing a motion k times faster makes
+               rotation speed k times bigger and acceleration k^2 times bigger
+               (gravity stays the same).
   - scale      0.9x to 1.1x: a gentler or harder swing
   - noise      a little random jitter, like a noisy sensor
 
@@ -20,7 +24,7 @@ import sys
 import numpy as np
 
 MAX_ROTATION_DEG = 15
-STRETCH = (0.8, 1.2)
+STRETCH = (0.4, 1.25)   # duration factor: 0.4 = 2.5x faster
 SCALE = (0.9, 1.1)
 ACCEL_NOISE = 0.03   # g
 GYRO_NOISE = 3.0     # deg/s
@@ -46,13 +50,19 @@ def augment_cast(samples, duration, rng):
     s = np.column_stack([s[:, :3] @ r.T, s[:, 3:] @ r.T])
 
     # Stretch in time: resample to a new number of readings.
-    factor = rng.uniform(*STRETCH)
+    # Picked on a log scale so "2x faster" is as likely as "2x slower" within the range.
+    factor = float(np.exp(rng.uniform(np.log(STRETCH[0]), np.log(STRETCH[1]))))
     n_new = max(5, int(round(len(s) * factor)))
     old_x = np.linspace(0, 1, len(s))
     new_x = np.linspace(0, 1, n_new)
     s = np.column_stack([np.interp(new_x, old_x, s[:, i]) for i in range(6)])
-    # Faster gesture = shorter AND bigger rotation speed, so gyro scales by 1/factor.
+    # Faster gesture = shorter AND bigger rotation speed, so gyro scales by 1/factor,
+    # and the motion part of accel (not gravity) by 1/factor^2.
     s[:, 3:] /= factor
+    gravity = s[:, :3].mean(axis=0)
+    s[:, :3] = gravity + (s[:, :3] - gravity) / factor ** 2
+    s[:, :3] = np.clip(s[:, :3], -4, 4)   # the sensor tops out at +-4 g
+    s[:, 3:] = np.clip(s[:, 3:], -500, 500)   # and +-500 deg/s
 
     # Scale the motion (but not gravity): scale around the cast's average.
     k = rng.uniform(*SCALE)

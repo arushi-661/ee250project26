@@ -19,7 +19,7 @@ TRAIN_LOG = DIR / "training_log.csv"
 LIVE_LOG = DIR / "live_test_log.csv"
 
 TRAIN_COLS = ["when", "casts", "people", "augment", "reverse", "cv_accuracy",
-              "backwards_accuracy", "lopo_accuracy", "threshold", "correct_at_threshold",
+              "backwards_accuracy", "lopo_accuracy", "game_test_accuracy", "game_test_top_guess", "threshold", "correct_at_threshold",
               "wrong_at_threshold", "junk_cast_at_threshold", "note"]
 LIVE_COLS = ["when", "person", "model_trained", "model_casts", "threshold", "casts",
              "accuracy", "top_guess_accuracy", "per_shape"]
@@ -47,6 +47,8 @@ def log_training(results, best, note=""):
         "cv_accuracy": pct(results["random_cv_accuracy"]),
         "backwards_accuracy": pct(results.get("backwards_accuracy")),
         "lopo_accuracy": pct(results.get("lopo_accuracy")),
+        "game_test_accuracy": pct(results.get("game_test_accuracy")),
+        "game_test_top_guess": pct(results.get("game_test_top_guess")),
         "threshold": best["threshold"], "correct_at_threshold": f"{100 * best['correct']:.1f}",
         "wrong_at_threshold": f"{100 * best['wrong_spell']:.1f}", "junk_cast_at_threshold": f"{100 * best['junk_cast']:.1f}",
         "note": note,

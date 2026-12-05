@@ -142,6 +142,8 @@ def main():
     ap.add_argument("--data", default=str(config.RAW_DIR))
     ap.add_argument("--augment", type=int, default=0, metavar="N",
                     help="add N augmented copies of every training cast (try 5)")
+    ap.add_argument("--test", default=str(config.ROOT / "data" / "game"),
+                    help="extra test casts never used for training (default: live_test.py casts in data/game)")
     ap.add_argument("--note", default="", help="a few words for progress/training_log.csv, e.g. 'added partner data'")
     ap.add_argument("--reverse", action="store_true",
                     help="also train on every cast played backwards (for shapes recorded in one direction only)")
@@ -232,6 +234,17 @@ def main():
                 config.MODEL_PATH)
     config.RESULTS_DIR.mkdir(exist_ok=True)
     out = config.RESULTS_DIR / ("rf" + ("_aug" if args.augment else "") + ("_rev" if args.reverse else "") + "_results.json")
+    # ---- test on casts made while playing (never trained on) ----
+    if Path(args.test).exists() and any(Path(args.test).glob("*/*.csv")):
+        _, Xt, yt, _ = load_dataset(args.test)
+        pt = model.predict_proba(Xt)
+        said, conf = model.classes_[pt.argmax(1)], pt.max(1)
+        fired = (said != config.JUNK) & (conf >= best["threshold"])
+        results["game_test_casts"] = len(yt)
+        results["game_test_accuracy"] = float(np.mean(fired & (said == yt)))
+        results["game_test_top_guess"] = float(np.mean(said == yt))
+        print(f"\n5) game-style test casts ({args.test}, never trained on): {len(yt)} casts")
+        print(f"   cast correctly: {results['game_test_accuracy']:.0%}   top guess right: {results['game_test_top_guess']:.0%}")
     out.write_text(json.dumps(results, indent=2))
     progress.log_training(results, best, args.note)
     print(f"\nsaved model -> {config.MODEL_PATH}")

@@ -1,0 +1,2 @@
+when,person,model_trained,model_casts,threshold,casts,accuracy,top_guess_accuracy,per_shape
+2026-12-04 16:38,arushi,2026-12-04 16:33,176,0.35,24,12.5,12.5,zigzag:1/3 circle:1/3 vee:1/3 horizontal:0/3 caret:0/3 slash:0/3 backslash:0/3 vertical:0/3
