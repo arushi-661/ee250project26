@@ -36,6 +36,10 @@ From wave 4 (more often on boss waves), sometimes two hazards come back to back,
 | 3 | caret, circle |
 | 4 | zigzag |
 
+## Music
+
+`audio/boss_battle.m4a` loops while you play (30% volume, 60% on boss waves) and stops at game over. It was converted from a 32 MB WAV with `afconvert -f m4af -d aac -b 128000 "boss battle.wav" audio/boss_battle.m4a` (about 3 MB). The volumes are `MUSIC_VOL` and `MUSIC_BOSS_VOL` in `index.html`.
+
 ## Webcam dodging
 
 Open the game in **Chrome** at http://localhost:8765 (the camera only works on `localhost` or https, not a `file://` page) and press **C**.
@@ -65,7 +69,7 @@ The numbers live at the top of `js/pose.js` (`LEAN`, `DUCK`, `HOLD`) if dodges f
 | C | webcam dodging on / recalibrate (Esc turns it off) |
 | T | practice a dodge right now |
 | Space or click | start / restart |
-| M | mute |
+| M | mute (sound effects and music) |
 | G | toggle the background colour grade |
 
 ## Hooks for hardware

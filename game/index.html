@@ -93,6 +93,11 @@ const unlocked = () => { let s = []; for (let w = 1; w <= Math.min(wave, 4); w++
 /* =====================================================================
    Sound (WebAudio blips, all behind one mute switch)
    ===================================================================== */
+// Background music: loops while you play, louder on boss waves. M mutes it with everything else.
+const music = new Audio('audio/boss_battle.m4a');
+music.loop = true; music.preload = 'auto';
+const MUSIC_VOL = 0.3, MUSIC_BOSS_VOL = 0.6;
+const musicPlay = () => { music.muted = muted; music.volume = wave % 5 === 0 && wave > 0 ? MUSIC_BOSS_VOL : MUSIC_VOL; music.play().catch(() => {}); };
 const audio = () => { if (ac) return; try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { ac = null; } };
 const tone = (f, d, type, v, slide, delay) => {
   if (!ac || muted) return;
@@ -260,12 +265,14 @@ const start = () => {
   score = 0; lives = 5; combo = 0; wave = 0; mons = []; dying = []; parts = []; beams = []; floats = []; chains = [];
   dodgeStats = { dodged: 0, hit: 0, reactions: [] };
   attack = null; attackT = 8; hazardQueue = []; lastHit = prevHit = null; lastCast = null; st = 'play'; nextWave();
+  music.currentTime = 0; musicPlay();   // started by Space/click, so the browser allows sound
 };
 const nextWave = () => {
   wave++;
   const boss = wave % 5 === 0;
   toSpawn = boss ? 2 + Math.floor(wave / 5) : Math.min(4 + wave * 2, 22);
   bossPending = boss; spawnT = 2.2; banner = 2.8;
+  music.volume = boss ? MUSIC_BOSS_VOL : MUSIC_VOL;
   bannerA = boss ? 'Wave ' + wave + ': The Hexlord' : 'Wave ' + wave;
   bannerB = UNLOCK[wave] || [];
   if (wave > 1 && wave % 2 === 0 && lives < 5) { lives++; floater(HERO.x, HERO.y - 110, '+1 heart', '#ff6b7a'); }
@@ -290,7 +297,7 @@ const floater = (x, y, text, c) => floats.push({ x, y, text, c, life: 1.2 });
 const hurt = msg => {
   lives--; flash = 1; shake = 14; combo = 0; sfx.hurt(); floater(HERO.x, HERO.y - 120, msg, '#ff4d5a');
   if (lives <= 0) {
-    st = 'over'; overT = 0; attack = null; sfx.over();
+    st = 'over'; overT = 0; attack = null; sfx.over(); music.pause();
     if (score > best) { best = score; try { localStorage.setItem('spellcaster_best', String(best)); } catch (e) {} }
   }
 };
@@ -878,7 +885,7 @@ addEventListener('keydown', e => {
   if (e.repeat) return;
   audio();
   if (k === ' ') { e.preventDefault(); if (st === 'title' || (st === 'over' && overT > .8)) start(); return; }
-  if (k === 'm') { muted = !muted; return; }
+  if (k === 'm') { muted = !muted; music.muted = muted; return; }
   if (k === 'g') { graded = !graded; return; }
   if (k === 't') { practiceDodge(); return; }
   const n = parseInt(k, 10);
@@ -899,6 +906,7 @@ window.spellcaster = {
   practiceDodge: what => practiceDodge(what),
   recognize: pts => recognize(pts.map(p => Array.isArray(p) ? { x: p[0], y: p[1] } : p)),
   shapes: SHAPES,
+  music,
   // for the write-up: dodges, hits and reaction times (seconds) this game
   stats: () => {
     const r = dodgeStats.reactions.slice().sort((a, b) => a - b);
