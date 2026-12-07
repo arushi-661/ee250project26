@@ -62,7 +62,6 @@ const DODGES = {
   right:  { key: 'D', text: 'Lean right (D)', title: 'LEAN RIGHT', how: 'Step or lean to your right' },
   duck:   { key: 'S', text: 'Duck (S)',       title: 'DUCK',       how: 'Crouch down' },
   shield: { key: 'F', text: 'Shield (F)',     title: 'SHIELD',     how: 'Raise a hand (or point the wand up)' },
-  jump:   { key: 'W', text: 'Jump (W)',       title: 'JUMP',       how: 'Jump! (or bounce up on your toes)' },
 };
 // Things you have to dodge. Each one has its own look and its own move.
 const HAZARDS = {
@@ -70,7 +69,6 @@ const HAZARDS = {
   meteor:  { name: 'METEOR',     wave: 2 },   // a rock lands on one side: lean the other way
   scythe:  { name: 'SCYTHE',     wave: 3 },   // a blade sweeps at head height: duck
   barrage: { name: 'EMBER RAIN', wave: 4 },   // fire rains down: keep your shield up the whole time
-  shockwave: { name: 'SHOCKWAVE', wave: 3 },  // a wave rolls along the ground: jump over it
 };
 // Physical moves on top of the drawn shapes
 const NOVA_NEED = 8;        // successful casts to charge the Nova
@@ -416,7 +414,6 @@ const makeHazard = (kind, dur) => {
   if (kind === 'spit') { a.m = pick(shooters()); a.need = pick(Object.keys(DODGES)); }
   else if (kind === 'meteor') { a.side = pick([-1, 1]); a.need = a.side > 0 ? 'left' : 'right'; }   // lands right of you: go left
   else if (kind === 'scythe') { a.from = pick([-1, 1]); a.need = 'duck'; }
-  else if (kind === 'shockwave') { a.from = pick([-1, 1]); a.need = 'jump'; }
   else { a.need = 'shield'; a.dur = dur + 1.2; }   // ember rain lasts longer and you hold the shield through it
   sfx.alarm();
   return a;
@@ -888,7 +885,7 @@ const drawHUD = () => {
     glyph(g, x, 546, 22, ok ? '#e8dcc8' : 'rgba(232,220,200,.18)', 2.5);
     txt((i + 1) + ' ' + SHAPE_LABEL[g], x, 580, 11, ok ? '#bba9a9' : '#4a3a40', 'center');
   });
-  txt('A/D lean  W jump  S duck  F shield  B bolt  N nova  T practice  C camera  M ' + (muted ? 'unmute' : 'mute'), W - 22, 508, 11, '#7a6a6a', 'right');
+  txt('A/D lean  S duck  F shield  B bolt  N nova  T practice  C camera  M ' + (muted ? 'unmute' : 'mute'), W - 22, 508, 11, '#7a6a6a', 'right');
 };
 
 const drawScene = () => {
@@ -934,7 +931,7 @@ const draw = () => {
 
   if (banner > 0 && st === 'play') {
     const a = Math.min(1, banner * 2, (2.8 - banner) * 3);
-    const news = { 1: 'Thrust the wand (no button) to fire a bolt. 8 hits charge your NOVA!', 2: 'New: monsters spit and meteors fall. Watch for the red DODGE warning!', 3: 'New: scythes (duck!) and shockwaves (jump!)', 4: 'New: ember rain (hold your shield up) and double attacks' }[wave];
+    const news = { 1: 'Thrust the wand (no button) to fire a bolt. 8 hits charge your NOVA!', 2: 'New: monsters spit and meteors fall. Watch for the red DODGE warning!', 3: 'New: scythes sweep at head height. Duck!', 4: 'New: ember rain (hold your shield up) and double attacks' }[wave];
     ctx.globalAlpha = a; ctx.fillStyle = 'rgba(5,2,6,.7)'; ctx.fillRect(0, 210, W, (bannerB.length ? 140 : 90) + (news ? 34 : 0));
     if (news) txt(news, W / 2, 362, 16, '#ff8a96', 'center');
     txt(bannerA, W / 2, 268, 48, wave % 5 === 0 ? '#b06bff' : '#e8dcc8', 'center', true);
@@ -988,7 +985,7 @@ const endStroke = () => {
 cv.addEventListener('pointerup', endStroke);
 cv.addEventListener('pointercancel', () => { drawing = false; trail = []; });
 
-const KEYPOSE = { a: 'left', d: 'right', s: 'duck', f: 'shield', w: 'jump', arrowleft: 'left', arrowright: 'right', arrowdown: 'duck', arrowup: 'jump' };
+const KEYPOSE = { a: 'left', d: 'right', s: 'duck', f: 'shield', arrowleft: 'left', arrowright: 'right', arrowdown: 'duck' };
 addEventListener('keydown', e => {
   const k = e.key.toLowerCase();
   if (KEYPOSE[k]) { held[KEYPOSE[k]] = true; e.preventDefault(); }
@@ -1013,7 +1010,7 @@ window.castGesture = name => cast(String(name), 1, 'api');
 // Used by js/mqtt.js (the wand / laptop classifier) and the webcam pose code.
 window.spellcaster = {
   cast: (g, conf, src, lat) => cast(String(g), Number(conf), String(src || 'wand'), Number.isFinite(lat) ? lat : null),
-  pose: p => { apiPose = ['left', 'right', 'duck', 'shield', 'jump'].includes(p) ? p : null; },
+  pose: p => { apiPose = ['left', 'right', 'duck', 'shield'].includes(p) ? p : null; },
   nova: () => fireNova(),            // webcam: both arms up
   wandMove: (kind, on) => wandMove(kind, on),   // js/wandmoves.js: 'thrust', 'shake', 'shield'
   status: s => { netState = String(s); },

@@ -13,7 +13,6 @@
  *        duck  = shoulder middle dropped more than DUCK x torso length
  *        shield= one wrist is above your nose
  *        nova  = BOTH wrists above your nose (fires the Nova when it's charged)
- *        jump  = shoulder middle rose more than JUMP x torso length
  *      Measuring in "shoulder widths" and "torso lengths" means it works for
  *      tall or short people, near or far from the camera.
  *   3. A pose only counts after HOLD frames in a row, so one glitchy frame
@@ -57,7 +56,6 @@ export function classify(body, base) {
   if (!body || !base) return 'neutral';
   if (body.bothUp) return 'nova';
   if (body.wristUp) return 'shield';
-  if (base.sy - body.sy > JUMP * base.torso) return 'jump';   // y goes DOWN the image as you go up
   if (body.sy - base.sy > DUCK * base.torso) return 'duck';
   const dx = body.sx - base.sx;
   if (dx > LEAN * base.width) return 'left';
@@ -141,8 +139,6 @@ function drawDots(lm) {
     g.strokeStyle = 'rgba(143,233,168,.7)'; g.setLineDash([3, 3]);
     [base.sx - LEAN * base.width, base.sx + LEAN * base.width].forEach(x => { g.beginPath(); g.moveTo(x * overlay.width, 0); g.lineTo(x * overlay.width, overlay.height); g.stroke(); });
     g.beginPath(); g.moveTo(0, (base.sy + DUCK * base.torso) * overlay.height); g.lineTo(overlay.width, (base.sy + DUCK * base.torso) * overlay.height); g.stroke();
-    g.strokeStyle = 'rgba(159,230,255,.7)';   // jump line: get your shoulders above this
-    g.beginPath(); g.moveTo(0, (base.sy - JUMP * base.torso) * overlay.height); g.lineTo(overlay.width, (base.sy - JUMP * base.torso) * overlay.height); g.stroke();
     g.setLineDash([]);
   }
 }
