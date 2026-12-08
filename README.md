@@ -106,3 +106,6 @@ The CNN comparison needs PyTorch: `.venv/bin/pip install -r requirements-cnn.txt
 **Tools**
 - [Eclipse Mosquitto](https://mosquitto.org): MQTT broker
 - [PlatformIO](https://platformio.org): building and flashing the firmware
+
+**AI Acknowledgement**
+- AI Acknowledgements: We used Claude Code for this project to help us with the UI of our game, with implementing our architecture, debugging our ML pipeline, as well as creating our ReadMe. Claude Code is also added as a collaborator to our Github.  
