@@ -22,6 +22,7 @@ const LEAN = 0.5;
 const DUCK = 0.2;
 const JUMP = 0.15;
 const HOLD = 3;
+const ADAPT = 0.03;   // how fast your "normal position" follows you between attacks (per camera frame, about 1 s to settle)
 const CALIB_SECONDS = 3;
 const MIN_VIS = 0.5;
 
@@ -162,6 +163,11 @@ function loop() {
       else if (left <= 0) calibUntil = t0 + 1000;   // not enough frames with you in view: keep going
       say('<b>Stand still, facing the camera</b><br>Calibrating... ' + left.toFixed(1) + ' s' + (body ? '' : '<br>(can\'t see your shoulders)'));
     } else {
+      // Keep "your normal position" up to date, so it works sitting or standing at any
+      // table height and after you shift around. It only freezes while an attack is
+      // asking you to dodge, so a real duck or lean during an attack still counts.
+      const g = game(), attacking = g && g.state && g.state().attack;
+      if (body && !attacking) for (const k of ['sx', 'sy', 'width', 'torso']) base[k] += (body[k] - base[k]) * ADAPT;
       const p = smooth(classify(body, base));
       if (p !== lastPose) {
         lastPose = p;
